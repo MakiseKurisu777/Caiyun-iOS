@@ -89,10 +89,11 @@ actor CaiyunClient {
 
         var found: String?
         if let finalURL = http.url,
-           let fields = http.allHeaderFields as? [String: String],
-           let cookies = HTTPCookie.cookies(withResponseHeaderFields: fields, for: finalURL),
-           let cookie = cookies.first(where: { $0.name == "ticket" }) {
-            found = cookie.value
+           let fields = http.allHeaderFields as? [String: String] {
+            let cookies = HTTPCookie.cookies(withResponseHeaderFields: fields, for: finalURL)
+            if let cookie = cookies.first(where: { $0.name == "ticket" }) {
+                found = cookie.value
+            }
         }
         if found == nil {
             let headerText = String(describing: http.allHeaderFields)
