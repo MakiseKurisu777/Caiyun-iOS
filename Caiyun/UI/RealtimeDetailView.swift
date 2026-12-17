@@ -1,4 +1,5 @@
 import SwiftUI
+import Foundation
 
 struct RealtimeDetailView: View {
     let cityName: String?
@@ -17,6 +18,7 @@ struct RealtimeDetailView: View {
         var rows: [(String, String)] = []
         rows.append(("当前温度", settings.temperature(realtime.temperature)))
         rows.append(("体感温度", settings.temperature(realtime.apparentTemperature)))
+        rows.append(("露点温度", settings.temperature(dewPoint(realtime))))
         rows.append(("天气现象", SkyconStyle.name(realtime.skycon)))
         rows.append(("相对湿度", CYFormat.percent(realtime.humidity)))
         rows.append(("云量", CYFormat.percent(realtime.cloudrate)))
@@ -40,6 +42,18 @@ struct RealtimeDetailView: View {
             rows.append(("空气质量", "AQI \(Int(aqi.rounded())) \(CYFormat.aqiLevel(aqi))"))
         }
         return rows
+    }
+
+    /// 由温度与相对湿度用 Magnus 公式估算露点温度。
+    private func dewPoint(_ realtime: CYRealtime) -> Double? {
+        guard let temperature = realtime.temperature,
+              let humidity = realtime.humidity,
+              humidity > 0 else { return nil }
+        let a = 17.625
+        let b = 243.04
+        let gamma = log(humidity) + a * temperature / (b + temperature)
+        let value = b * gamma / (a - gamma)
+        return value.isFinite ? value : nil
     }
 
     private func nonEmpty(_ text: String?) -> String {

@@ -2,6 +2,33 @@ import SwiftUI
 import UIKit
 import CoreLocation
 
+struct RecentPlace: Codable, Identifiable, Hashable {
+    let name: String
+    let address: String?
+    let latitude: Double
+    let longitude: Double
+
+    var id: String { "\(name)|\(latitude)|\(longitude)" }
+}
+
+enum RecentPlaceStore {
+    private static let key = "caiyun.recentPlaces.v1"
+
+    static func load() -> [RecentPlace] {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let places = try? JSONDecoder().decode([RecentPlace].self, from: data) else {
+            return []
+        }
+        return places
+    }
+
+    static func save(_ places: [RecentPlace]) {
+        if let data = try? JSONEncoder().encode(places) {
+            UserDefaults.standard.set(data, forKey: key)
+        }
+    }
+}
+
 struct CityListView: View {
     @EnvironmentObject private var store: WeatherStore
     @EnvironmentObject private var locationService: LocationService
@@ -21,6 +48,7 @@ struct CityListView: View {
     @State private var editMode: EditMode = .inactive
     @State private var renamingCity: SavedCity?
     @State private var renameText = ""
+    @State private var recentPlaces: [RecentPlace] = RecentPlaceStore.load()
 
     private var trimmedQuery: String {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -181,6 +209,75 @@ struct CityListView: View {
                     .foregroundStyle(CYTheme.secondaryText)
             }
         }
+
+        if !recentPlaces.isEmpty && editMode != .active {
+            Section {
+                ForEach(recentPlaces) { place in
+                    Button {
+                        store.addCity(
+                            name: place.name,
+                            address: place.address,
+                            latitude: place.latitude,
+                            longitude: place.longitude
+                        )
+                        dismiss()
+                    } label: {
+                        recentPlaceRow(place)
+                    }
+                    .buttonStyle(.plain)
+                }
+            } header: {
+                HStack {
+                    Text("最近记录")
+                    Spacer()
+                    Button("清除记录") {
+                        recentPlaces = []
+                        RecentPlaceStore.save([])
+                    }
+                    .font(.caption)
+                    .foregroundStyle(CYTheme.secondaryText)
+                }
+            } footer: {
+                Text("这里保存你最近通过搜索添加过的地点，轻点即可再次添加并切换。")
+            }
+        }
+    }
+
+    private func recentPlaceRow(_ place: RecentPlace) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "clock.arrow.circlepath")
+                .foregroundStyle(CYTheme.secondaryText)
+                .frame(width: 24)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(place.name)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                if let address = place.address, !address.isEmpty {
+                    Text(address)
+                        .font(.caption)
+                        .foregroundStyle(CYTheme.secondaryText)
+                        .lineLimit(2)
+                }
+            }
+            Spacer(minLength: 4)
+            Image(systemName: "plus.circle")
+                .foregroundStyle(CYTheme.accent)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("再次添加 \(place.name)")
+    }
+
+    private func recordRecent(name: String, address: String?, latitude: Double, longitude: Double) {
+        let place = RecentPlace(name: name, address: address, latitude: latitude, longitude: longitude)
+        recentPlaces.removeAll { $0.id == place.id }
+        recentPlaces.insert(place, at: 0)
+        if recentPlaces.count > 12 {
+            recentPlaces = Array(recentPlaces.prefix(12))
+        }
+        RecentPlaceStore.save(recentPlaces)
     }
 
     private var currentLocationRow: some View {
@@ -344,6 +441,12 @@ struct CityListView: View {
 
     private func suggestionRow(_ suggestion: CitySuggestion) -> some View {
         Button {
+            recordRecent(
+                name: suggestion.name,
+                address: suggestion.subtitle,
+                latitude: suggestion.latitude,
+                longitude: suggestion.longitude
+            )
             store.addCity(
                 name: suggestion.name,
                 address: suggestion.subtitle,
