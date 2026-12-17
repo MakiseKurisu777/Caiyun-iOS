@@ -256,8 +256,9 @@ struct HourlyDetailView: View {
 
     private var chartLabels: [ChartLabel] {
         guard !points.isEmpty else { return [] }
+        let step = points.count > 24 ? 8 : 6
         var labels: [ChartLabel] = []
-        for index in stride(from: 0, to: points.count, by: 6) {
+        for index in stride(from: 0, to: points.count, by: step) {
             labels.append(ChartLabel(index: index, text: index == 0 ? "现在" : points[index].shortHour))
         }
         return labels

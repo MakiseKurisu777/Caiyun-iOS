@@ -1,13 +1,19 @@
 import SwiftUI
+import UIKit
 import Foundation
 
 enum CYTheme {
-    static let accent = Color(red: 0.13, green: 0.44, blue: 0.93)
+    /// 跟随系统深浅色自动调亮的强调色，避免深色模式对比度偏低。
+    static let accent = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.28, green: 0.60, blue: 1.0, alpha: 1)
+            : UIColor(red: 0.10, green: 0.42, blue: 0.94, alpha: 1)
+    })
     static let cardBackground = Color(uiColor: .secondarySystemGroupedBackground)
     static let pageBackground = Color(uiColor: .systemGroupedBackground)
     static let secondaryText = Color(uiColor: .secondaryLabel)
     static let tertiaryText = Color(uiColor: .tertiaryLabel)
-    static let tileBackground = Color.primary.opacity(0.045)
+    static let tileBackground = Color(uiColor: .tertiarySystemFill)
     static let cardCorner: CGFloat = 24
 }
 
@@ -26,6 +32,7 @@ extension Color {
 
 struct CardSurface: ViewModifier {
     var padding: CGFloat = 16
+    @Environment(\.colorScheme) private var colorScheme
 
     func body(content: Content) -> some View {
         content
@@ -34,9 +41,14 @@ struct CardSurface: ViewModifier {
             .background(CYTheme.cardBackground, in: RoundedRectangle(cornerRadius: CYTheme.cardCorner, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: CYTheme.cardCorner, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.05), lineWidth: 1)
+                    .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.04), lineWidth: 1)
             )
-            .shadow(color: Color.black.opacity(0.04), radius: 12, x: 0, y: 4)
+            .shadow(
+                color: Color.black.opacity(colorScheme == .dark ? 0 : 0.04),
+                radius: 12,
+                x: 0,
+                y: 4
+            )
     }
 }
 
@@ -59,5 +71,41 @@ struct SectionTitle: View {
         }
         .foregroundStyle(CYTheme.secondaryText)
         .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// 卡片右上角的统一文字操作按钮，保证点击热区足够大。
+struct CardHeaderButton: View {
+    let title: String
+    var symbol: String = "chevron.right"
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 3) {
+                Text(title)
+                Image(systemName: symbol)
+                    .font(.caption2.weight(.semibold))
+            }
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(CYTheme.accent)
+            .padding(.vertical, 8)
+            .padding(.horizontal, 4)
+            .frame(minHeight: 36)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// 卡片内可点控件的轻量按压反馈。
+struct CardPressStyle: ButtonStyle {
+    var scale: CGFloat = 0.98
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? scale : 1)
+            .opacity(configuration.isPressed ? 0.88 : 1)
+            .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
     }
 }

@@ -46,18 +46,8 @@ struct MinutelyCard: View {
             HStack {
                 SectionTitle(title: "未来 2 小时降水", systemImage: "cloud.rain")
                 Spacer()
-                Button {
+                CardHeaderButton(title: "详情") {
                     showDetail = true
-                } label: {
-                    HStack(spacing: 3) {
-                        Text("详情")
-                        Image(systemName: "chevron.right")
-                            .font(.caption2.weight(.semibold))
-                    }
-                    .font(.caption.weight(.semibold))
-                    .padding(.vertical, 4)
-                    .padding(.leading, 6)
-                    .contentShape(Rectangle())
                 }
                 .accessibilityLabel("查看分钟级降水详情")
             }
@@ -170,6 +160,10 @@ struct MinutelyDetailView: View {
         Array((minutely?.precipitation2H ?? []).prefix(120))
     }
 
+    private var hasRain: Bool {
+        series.contains { $0 > 0.001 }
+    }
+
     private var peakIndex: Int? {
         guard let maxValue = series.max(), maxValue > 0 else { return nil }
         return series.firstIndex(of: maxValue)
@@ -182,10 +176,13 @@ struct MinutelyDetailView: View {
                     if series.isEmpty {
                         ContentUnavailableView("暂无分钟级降水数据", systemImage: "cloud.rain")
                             .padding(.top, 60)
-                    } else {
+                    } else if hasRain {
                         summaryCard
                         chartCard
                         probabilityCard
+                    } else {
+                        summaryCard
+                        noRainCard
                     }
                 }
                 .padding(.horizontal, 16)
@@ -231,6 +228,23 @@ struct MinutelyDetailView: View {
                     .font(.footnote)
                     .foregroundStyle(CYTheme.secondaryText)
             }
+        }
+        .cyCard()
+    }
+
+    private var noRainCard: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.title2)
+                .foregroundStyle(.green)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("未来两小时无降水")
+                    .font(.headline)
+                Text("可以放心安排出行，无需携带雨具。")
+                    .font(.caption)
+                    .foregroundStyle(CYTheme.secondaryText)
+            }
+            Spacer(minLength: 0)
         }
         .cyCard()
     }

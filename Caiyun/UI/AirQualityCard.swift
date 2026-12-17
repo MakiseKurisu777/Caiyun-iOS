@@ -42,18 +42,8 @@ struct AirQualityCard: View {
                 HStack {
                     SectionTitle(title: "空气质量", systemImage: "aqi.medium")
                     Spacer()
-                    Button {
+                    CardHeaderButton(title: "详情") {
                         showDetail = true
-                    } label: {
-                        HStack(spacing: 3) {
-                            Text("详情")
-                            Image(systemName: "chevron.right")
-                                .font(.caption2.weight(.semibold))
-                        }
-                        .font(.caption.weight(.semibold))
-                        .padding(.vertical, 4)
-                        .padding(.leading, 6)
-                        .contentShape(Rectangle())
                     }
                     .accessibilityLabel("查看空气质量详情")
                 }
@@ -187,34 +177,42 @@ struct AQIScaleBar: View {
         Color.cyHex("8B0000")
     ]
 
+    /// 国标 AQI 分段断点：每段颜色对应的数值跨度不同，
+    /// 因此色带宽度按真实数值跨度成比例绘制，指示点也按 0–500 线性定位。
+    private let breakpoints: [Double] = [0, 50, 100, 150, 200, 300, 500]
+
     private func fraction(_ raw: Double?) -> CGFloat {
         guard let raw else { return 0 }
-        let points: [Double] = [0, 50, 100, 150, 200, 300, 500]
         let clamped = min(max(raw, 0), 500)
-        for index in 0..<(points.count - 1) {
-            if clamped <= points[index + 1] {
-                let inner = (clamped - points[index]) / (points[index + 1] - points[index])
-                return CGFloat((Double(index) + inner) / Double(points.count - 1))
-            }
-        }
-        return 1
+        return CGFloat(clamped / 500)
     }
 
     var body: some View {
         GeometryReader { geo in
             let width = geo.size.width
             ZStack(alignment: .leading) {
-                HStack(spacing: 2) {
-                    ForEach(Array(colors.enumerated()), id: \.offset) { _, color in
-                        Capsule()
-                            .fill(color.opacity(0.85))
-                            .frame(height: 6)
+                Canvas { context, size in
+                    let gap: CGFloat = 2
+                    let totalGap = gap * CGFloat(colors.count - 1)
+                    let available = max(size.width - totalGap, 1)
+                    guard let first = breakpoints.first, let last = breakpoints.last, last > first else { return }
+                    let totalSpan = last - first
+                    let barHeight: CGFloat = 6
+                    let y = (size.height - barHeight) / 2
+                    var x: CGFloat = 0
+                    for index in 0..<colors.count {
+                        let span = breakpoints[index + 1] - breakpoints[index]
+                        let segmentWidth = available * CGFloat(span / totalSpan)
+                        let rect = CGRect(x: x, y: y, width: segmentWidth, height: barHeight)
+                        let path = Path(roundedRect: rect, cornerRadius: barHeight / 2)
+                        context.fill(path, with: .color(colors[index].opacity(0.88)))
+                        x += segmentWidth + gap
                     }
                 }
                 Circle()
                     .fill(CYTheme.cardBackground)
                     .frame(width: 12, height: 12)
-                    .overlay(Circle().stroke(Color.primary.opacity(0.55), lineWidth: 2))
+                    .overlay(Circle().stroke(Color.primary.opacity(0.5), lineWidth: 2))
                     .offset(x: max(0, min(width - 12, width * fraction(value) - 6)))
             }
             .frame(height: 12)

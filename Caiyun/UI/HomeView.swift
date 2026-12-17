@@ -6,12 +6,35 @@ struct HomeView: View {
     @EnvironmentObject private var locationService: LocationService
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.colorScheme) private var colorScheme
     @State private var showCities = false
     @State private var showSettings = false
 
     /// iPad 横竖屏 regular 宽度下用双栏卡片布局；iPhone 保持单列。
     private var usesTwoColumns: Bool {
         horizontalSizeClass == .regular && UIDevice.current.userInterfaceIdiom == .pad
+    }
+
+    private var backdropTint: Color {
+        if let skycon = store.envelope?.result?.realtime?.skycon {
+            return SkyconStyle.tint(skycon)
+        }
+        return CYTheme.accent
+    }
+
+    private var pageBackdrop: some View {
+        ZStack {
+            CYTheme.pageBackground
+            LinearGradient(
+                colors: [
+                    backdropTint.opacity(colorScheme == .dark ? 0.18 : 0.15),
+                    CYTheme.pageBackground.opacity(0)
+                ],
+                startPoint: .top,
+                endPoint: UnitPoint(x: 0.5, y: 0.42)
+            )
+        }
+        .ignoresSafeArea()
     }
 
     var body: some View {
@@ -28,7 +51,7 @@ struct HomeView: View {
                         }
                     }
                 }
-                .background(CYTheme.pageBackground.ignoresSafeArea())
+                .background { pageBackdrop }
                 .refreshable {
                     await store.refresh()
                 }

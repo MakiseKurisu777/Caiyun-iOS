@@ -75,10 +75,12 @@ struct DailyCard: View {
                         }
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(CYTheme.accent)
-                        .padding(.vertical, 8)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .background(CYTheme.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(CardPressStyle(scale: 0.98))
                     .accessibilityLabel(showAll ? "收起至 7 天预报" : "展开 15 天预报")
                 }
             }
@@ -153,7 +155,7 @@ struct DailyCard: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CardPressStyle(scale: 0.99))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(row.label) \(SkyconStyle.name(row.skycon)) 最低 \(settings.temperature(row.min)) 最高 \(settings.temperature(row.max))")
         .accessibilityHint("轻点查看当日详细天气")

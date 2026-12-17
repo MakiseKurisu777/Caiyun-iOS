@@ -13,7 +13,8 @@ struct RealtimeDetailView: View {
     private var today: CYDailyTemperature? { daily?.temperature?.first }
     private var todayPoint: DailyPoint? { daily?.dailyPoints(limit: 15).first }
 
-    private var allRows: [(String, String)] {
+    /// 适合两列网格展示的短数值指标。
+    private var numericRows: [(String, String)] {
         guard let realtime else { return [] }
         var rows: [(String, String)] = []
         rows.append(("当前温度", settings.temperature(realtime.temperature)))
@@ -27,8 +28,6 @@ struct RealtimeDetailView: View {
         rows.append(("风速", direction.isEmpty ? speed : "\(direction) \(speed)"))
         rows.append(("气压", settings.pressure(realtime.pressure)))
         rows.append(("能见度", settings.visibility(realtime.visibility)))
-        rows.append(("紫外线", nonEmpty(realtime.lifeIndex?.ultraviolet?.desc)))
-        rows.append(("舒适度", nonEmpty(realtime.lifeIndex?.comfort?.desc)))
         rows.append(("本地降水强度", settings.precipitationIntensity(realtime.precipitation?.local?.intensity)))
         if let nearest = realtime.precipitation?.nearest {
             let distance = settings.visibility(nearest.distance)
@@ -44,6 +43,25 @@ struct RealtimeDetailView: View {
         return rows
     }
 
+    /// 可能为整句描述的指标，单独占满整行避免被截断。
+    private var textRows: [(String, String)] {
+        guard let realtime else { return [] }
+        var rows: [(String, String)] = []
+        if let uv = trimmed(realtime.lifeIndex?.ultraviolet?.desc) {
+            rows.append(("紫外线", uv))
+        }
+        if let comfort = trimmed(realtime.lifeIndex?.comfort?.desc) {
+            rows.append(("舒适度", comfort))
+        }
+        return rows
+    }
+
+    private func trimmed(_ text: String?) -> String? {
+        guard let text else { return nil }
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? nil : value
+    }
+
     /// 由温度与相对湿度用 Magnus 公式估算露点温度。
     private func dewPoint(_ realtime: CYRealtime) -> Double? {
         guard let temperature = realtime.temperature,
@@ -56,11 +74,7 @@ struct RealtimeDetailView: View {
         return value.isFinite ? value : nil
     }
 
-    private func nonEmpty(_ text: String?) -> String {
-        guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return "--" }
-        return text
-    }
-
+    
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -135,15 +149,30 @@ struct RealtimeDetailView: View {
     private var metricsCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             SectionTitle(title: "全部实况指标", systemImage: "thermometer.sun")
-            if allRows.isEmpty {
+            if numericRows.isEmpty && textRows.isEmpty {
                 Text("暂无实况数据")
                     .font(.subheadline)
                     .foregroundStyle(CYTheme.secondaryText)
             } else {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                    ForEach(Array(allRows.enumerated()), id: \.offset) { _, row in
-                        SmallInfoCell(title: row.0, value: row.1)
+                if !numericRows.isEmpty {
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                        ForEach(Array(numericRows.enumerated()), id: \.offset) { _, row in
+                            SmallInfoCell(title: row.0, value: row.1)
+                        }
                     }
+                }
+                ForEach(Array(textRows.enumerated()), id: \.offset) { _, row in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(row.0)
+                            .font(.caption2)
+                            .foregroundStyle(CYTheme.secondaryText)
+                        Text(row.1)
+                            .font(.subheadline.weight(.medium))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(CYTheme.tileBackground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
             }
         }

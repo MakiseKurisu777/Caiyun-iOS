@@ -329,7 +329,7 @@ struct InteractiveLineChart: View {
             )
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("可拖动查看逐小时数据曲线")
+        .accessibilityLabel("可拖动趋势曲线")
         .accessibilityHint("按住图表并左右滑动，查看每个时间点的数值")
         .accessibilityValue(selectedAccessibilityValue)
     }
@@ -480,5 +480,14 @@ struct DailyTrendChart: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("最高最低温度趋势曲线")
         .accessibilityHint("按住图表并左右滑动，查看任意一天的高低温")
+        .accessibilityValue(selectedTrendValue)
+    }
+
+    private var selectedTrendValue: String {
+        guard let selectedIndex, selectedIndex >= 0, selectedIndex < highs.count else { return "" }
+        if let bubbleText {
+            return bubbleText(selectedIndex)
+        }
+        return "\(valueFormatter(highs[selectedIndex])) / \(valueFormatter(lows[selectedIndex]))"
     }
 }

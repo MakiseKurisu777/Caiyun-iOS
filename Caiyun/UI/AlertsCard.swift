@@ -89,7 +89,7 @@ struct AlertsCard: View {
             )
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CardPressStyle(scale: 0.99))
         .accessibilityElement(children: .combine)
         .accessibilityHint("轻点查看预警全文")
     }

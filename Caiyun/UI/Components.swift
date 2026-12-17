@@ -130,6 +130,6 @@ struct FooterBlock: View {
             .font(.caption2)
             .foregroundStyle(CYTheme.tertiaryText)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
+            .padding(.vertical, 8)
     }
 }

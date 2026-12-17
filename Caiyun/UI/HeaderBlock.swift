@@ -108,7 +108,7 @@ struct HeaderBlock: View {
                         } label: {
                             metricTile(metric)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(CardPressStyle(scale: 0.97))
                         .accessibilityHint("轻点查看完整实况详情")
                     }
                 }
@@ -125,18 +125,13 @@ struct HeaderBlock: View {
                 }
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(CYTheme.accent)
-                .padding(.vertical, 4)
+                .padding(.vertical, 6)
+                .frame(minHeight: 36)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(CardPressStyle(scale: 0.99))
         }
-        .padding(18)
-        .background(CYTheme.cardBackground, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.05), lineWidth: 1)
-        )
-        .shadow(color: Color.black.opacity(0.05), radius: 16, x: 0, y: 6)
+        .cyCard(padding: 18)
         .sheet(isPresented: $showDetail) {
             RealtimeDetailView(cityName: city?.name, address: city?.address, realtime: realtime, daily: result.daily)
                 .environmentObject(settings)

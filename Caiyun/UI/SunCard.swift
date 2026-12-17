@@ -76,18 +76,8 @@ struct SunCard: View {
                 HStack {
                     SectionTitle(title: "日出日落", systemImage: "sunrise")
                     Spacer()
-                    Button {
+                    CardHeaderButton(title: "详情") {
                         showDetail = true
-                    } label: {
-                        HStack(spacing: 3) {
-                            Text("详情")
-                            Image(systemName: "chevron.right")
-                                .font(.caption2.weight(.semibold))
-                        }
-                        .font(.caption.weight(.semibold))
-                        .padding(.vertical, 4)
-                        .padding(.leading, 6)
-                        .contentShape(Rectangle())
                     }
                     .accessibilityLabel("查看日出日落详情")
                 }
@@ -121,31 +111,44 @@ struct SunCard: View {
                     }
                 }
 
-                GeometryReader { geo in
-                    let width = geo.size.width
-                    let x = max(10, min(width - 10, width * progress))
-                    ZStack(alignment: .leading) {
-                        Capsule()
-                            .fill(Color.primary.opacity(0.08))
-                            .frame(height: 6)
-                        Capsule()
-                            .fill(
-                                LinearGradient(
-                                    colors: [Color.orange.opacity(0.85), Color(red: 0.95, green: 0.78, blue: 0.35), Color.indigo.opacity(0.75)],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
+                if today.dayLengthMinutes != nil {
+                    GeometryReader { geo in
+                        let width = geo.size.width
+                        let x = max(11, min(width - 11, width * progress))
+                        ZStack(alignment: .leading) {
+                            Capsule()
+                                .fill(Color.primary.opacity(0.08))
+                                .frame(height: 6)
+                            Capsule()
+                                .fill(
+                                    LinearGradient(
+                                        colors: [Color.orange.opacity(0.85), Color(red: 0.95, green: 0.78, blue: 0.35), Color.indigo.opacity(0.75)],
+                                        startPoint: .leading,
+                                        endPoint: .trailing
+                                    )
                                 )
-                            )
-                            .frame(width: max(width * progress, 6), height: 6)
-                        Image(systemName: "sun.max.fill")
-                            .font(.system(size: 15))
-                            .foregroundStyle(.orange)
-                            .background(Circle().fill(CYTheme.cardBackground).frame(width: 22, height: 22))
-                            .offset(x: x - 11)
+                                .frame(width: max(width * progress, 6), height: 6)
+                            Image(systemName: "sun.max.fill")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(.orange)
+                                .frame(width: 22, height: 22)
+                                .background(Circle().fill(CYTheme.cardBackground))
+                                .overlay(
+                                    Circle()
+                                        .strokeBorder(Color.orange.opacity(0.25), lineWidth: 1)
+                                )
+                                .shadow(color: Color.black.opacity(0.10), radius: 3, x: 0, y: 1)
+                                .offset(x: x - 11)
+                        }
+                        .frame(height: 24)
                     }
                     .frame(height: 24)
+                } else {
+                    Text("暂无完整的日出日落时间")
+                        .font(.caption)
+                        .foregroundStyle(CYTheme.secondaryText)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(height: 24)
 
                 if days.count > 1 {
                     Divider()

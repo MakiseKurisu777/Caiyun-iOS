@@ -72,12 +72,14 @@ struct CityListView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .scrollDismissesKeyboard(.immediately)
+            .tint(CYTheme.accent)
             .navigationTitle("切换地址")
             .navigationBarTitleDisplayMode(.inline)
             .searchable(
                 text: $query,
                 placement: .navigationBarDrawer(displayMode: .always),
-                prompt: "搜索城市或地点"
+                prompt: "搜索城市或地址"
             )
             .onChange(of: query) { _, newValue in
                 let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -360,10 +362,11 @@ struct CityListView: View {
     private func cityRowContent(_ city: SavedCity) -> some View {
         HStack(spacing: 12) {
             Image(systemName: "building.2.fill")
-                .foregroundStyle(CYTheme.secondaryText)
-                .frame(width: 22)
+                .foregroundStyle(CYTheme.accent)
+                .frame(width: 24)
             VStack(alignment: .leading, spacing: 2) {
                 Text(city.name)
+                    .font(.body.weight(.medium))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 if let address = city.address?.trimmingCharacters(in: .whitespacesAndNewlines), !address.isEmpty {
@@ -463,6 +466,7 @@ struct CityListView: View {
                     .frame(width: 24)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(suggestion.name)
+                        .font(.body.weight(.medium))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                     if let subtitle = suggestion.subtitle, !subtitle.isEmpty {

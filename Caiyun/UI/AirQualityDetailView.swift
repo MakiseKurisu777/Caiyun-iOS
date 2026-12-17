@@ -258,6 +258,7 @@ struct AirQualityDetailView: View {
                 .font(.caption2)
                 .foregroundStyle(CYTheme.secondaryText)
                 .lineLimit(1)
+                .minimumScaleFactor(0.8)
                 .minimumScaleFactor(0.75)
         }
         .padding(10)

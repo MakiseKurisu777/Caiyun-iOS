@@ -104,10 +104,13 @@ struct DailyTrendCard: View {
                                     .font(.caption2.weight(.semibold))
                             }
                             .font(.caption.weight(.semibold))
-                            .padding(.vertical, 4)
-                            .padding(.leading, 4)
-                            .contentShape(Rectangle())
+                            .foregroundStyle(CYTheme.accent)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(CYTheme.accent.opacity(0.12), in: Capsule())
+                            .contentShape(Capsule())
                         }
+                        .buttonStyle(CardPressStyle(scale: 0.96))
                         .accessibilityLabel(showAll ? "收起至 7 天趋势" : "展开至 15 天趋势")
                     }
                 }

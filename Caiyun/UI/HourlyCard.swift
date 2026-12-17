@@ -43,20 +43,11 @@ struct HourlyCard: View {
     var body: some View {
         if !points.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 8) {
+                HStack(spacing: 6) {
                     SectionTitle(title: "逐小时预报", systemImage: "clock")
                     Spacer()
-                    Button {
+                    CardHeaderButton(title: "趋势") {
                         showDetail = true
-                    } label: {
-                        HStack(spacing: 3) {
-                            Text("趋势")
-                            Image(systemName: "chevron.right")
-                                .font(.caption2.weight(.semibold))
-                        }
-                        .font(.caption.weight(.semibold))
-                        .padding(.vertical, 4)
-                        .contentShape(Rectangle())
                     }
                     .accessibilityLabel("查看逐小时趋势与详情")
 
@@ -80,8 +71,9 @@ struct HourlyCard: View {
                     } label: {
                         Image(systemName: "slider.horizontal.3")
                             .font(.footnote.weight(.semibold))
-                            .padding(.vertical, 4)
-                            .padding(.leading, 4)
+                            .foregroundStyle(CYTheme.accent)
+                            .frame(width: 36, height: 36)
+                            .contentShape(Rectangle())
                     }
                     .accessibilityLabel("自定义逐小时预报显示内容")
                 }
@@ -190,7 +182,7 @@ struct HourlyCard: View {
             )
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CardPressStyle(scale: 0.96))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(point.detailTime) \(SkyconStyle.name(point.skycon)) \(settings.temperature(point.temperature))")
         .accessibilityAddTraits(selected ? .isSelected : [])

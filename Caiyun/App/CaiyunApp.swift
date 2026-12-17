@@ -13,6 +13,7 @@ struct CaiyunApp: App {
                 .environmentObject(locationService)
                 .environmentObject(settings)
                 .preferredColorScheme(settings.appearance.colorScheme)
+                .tint(CYTheme.accent)
         }
     }
 }

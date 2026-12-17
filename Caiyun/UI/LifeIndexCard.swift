@@ -106,7 +106,7 @@ struct LifeIndexCard: View {
                             .background(CYTheme.tileBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(CardPressStyle(scale: 0.98))
                         .accessibilityElement(children: .combine)
                         .accessibilityLabel("\(item.title) \(item.detail)")
                         .accessibilityHint("轻点查看详情")
