@@ -170,7 +170,7 @@ actor CaiyunClient {
         let title = name.isEmpty ? (entry.title ?? "") : name
         guard !title.isEmpty || !(entry.text ?? "").isEmpty else { return nil }
 
-        let id = raw.id?.value ?? "\(title)|\(raw.publish_time?.value ?? "")"
+        let id = raw.id?.value ?? "\(title)|\(raw.publishTime?.value ?? "")"
         var tintHex: String?
         if let color = raw.color, let r = color.red, let g = color.green, let b = color.blue {
             let red = max(0, min(255, Int(r.rounded())))
