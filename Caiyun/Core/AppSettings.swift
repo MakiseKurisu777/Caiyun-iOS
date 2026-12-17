@@ -77,6 +77,8 @@ enum PressureUnit: String, CaseIterable, Identifiable {
         }
     }
 
+    func value(_ pascal: Double) -> Double { convert(pascal) }
+
     func format(_ pascal: Double?) -> String {
         guard let pascal else { return "--" }
         let value = convert(pascal)
@@ -154,7 +156,7 @@ enum AppAppearance: String, CaseIterable, Identifiable {
 // MARK: - 首页模块
 
 enum HomeSection: String, CaseIterable, Identifiable, Codable {
-    case minutely, hourly, trend, daily, aqi, life
+    case minutely, hourly, trend, daily, sun, aqi, life
 
     var id: String { rawValue }
 
@@ -164,6 +166,7 @@ enum HomeSection: String, CaseIterable, Identifiable, Codable {
         case .hourly: return "逐小时预报与温度曲线"
         case .trend: return "温度趋势（默认 7 天，可展开 15 天）"
         case .daily: return "逐日预报（默认 7 天，可展开 15 天）"
+        case .sun: return "日出日落"
         case .aqi: return "空气质量"
         case .life: return "生活指数"
         }
@@ -175,8 +178,28 @@ enum HomeSection: String, CaseIterable, Identifiable, Codable {
         case .hourly: return "clock"
         case .trend: return "chart.xyaxis.line"
         case .daily: return "calendar"
+        case .sun: return "sunrise"
         case .aqi: return "aqi.medium"
         case .life: return "figure.walk"
+        }
+    }
+}
+
+enum RealtimeMetric: String, CaseIterable, Identifiable {
+    case feelsLike, humidity, wind, pressure, visibility, uv, cloudrate, precipitation
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .feelsLike: return "体感温度"
+        case .humidity: return "湿度"
+        case .wind: return "风速风向"
+        case .pressure: return "气压"
+        case .visibility: return "能见度"
+        case .uv: return "紫外线"
+        case .cloudrate: return "云量"
+        case .precipitation: return "降水强度"
         }
     }
 }
@@ -214,7 +237,7 @@ enum DailyRowField: String, CaseIterable, Identifiable {
 
 @MainActor
 final class AppSettings: ObservableObject {
-    static let defaultOrder: [HomeSection] = [.minutely, .hourly, .trend, .daily, .aqi, .life]
+    static let defaultOrder: [HomeSection] = [.minutely, .hourly, .trend, .daily, .sun, .aqi, .life]
 
     private let defaults = UserDefaults.standard
     private enum Key {
@@ -229,6 +252,7 @@ final class AppSettings: ObservableObject {
         static let hourlyFields = "caiyun.settings.hourlyFields.v1"
         static let dailyFields = "caiyun.settings.dailyFields.v1"
         static let defaultHourlyMetric = "caiyun.settings.defaultHourlyMetric.v1"
+        static let realtimeMetrics = "caiyun.settings.realtimeMetrics.v1"
     }
 
     @Published var temperatureUnit: TemperatureUnit {
@@ -257,6 +281,9 @@ final class AppSettings: ObservableObject {
     }
     @Published var defaultHourlyMetric: HourlyMetric {
         didSet { defaults.set(defaultHourlyMetric.rawValue, forKey: Key.defaultHourlyMetric) }
+    }
+    @Published var visibleRealtimeMetrics: Set<RealtimeMetric> {
+        didSet { defaults.set(visibleRealtimeMetrics.map(\.rawValue), forKey: Key.realtimeMetrics) }
     }
     @Published var sectionOrder: [HomeSection] {
         didSet { saveSections() }
@@ -288,6 +315,11 @@ final class AppSettings: ObservableObject {
             dailyFields = [.humidity, .wind]
         }
         defaultHourlyMetric = HourlyMetric(rawValue: d.string(forKey: Key.defaultHourlyMetric) ?? "") ?? .temperature
+        if let raw = d.stringArray(forKey: Key.realtimeMetrics) {
+            visibleRealtimeMetrics = Set(raw.compactMap(RealtimeMetric.init(rawValue:)))
+        } else {
+            visibleRealtimeMetrics = [.feelsLike, .humidity, .wind, .pressure, .visibility, .uv]
+        }
 
         if let orderRaw = d.stringArray(forKey: Key.sectionOrder) {
             let decoded = orderRaw.compactMap(HomeSection.init(rawValue:))
@@ -335,6 +367,14 @@ final class AppSettings: ObservableObject {
             dailyFields.insert(field)
         } else {
             dailyFields.remove(field)
+        }
+    }
+
+    func setRealtimeMetric(_ metric: RealtimeMetric, enabled: Bool) {
+        if enabled {
+            visibleRealtimeMetrics.insert(metric)
+        } else {
+            visibleRealtimeMetrics.remove(metric)
         }
     }
 

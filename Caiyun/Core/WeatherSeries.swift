@@ -10,6 +10,7 @@ struct HourlyPoint: Identifiable, Equatable {
     let windSpeed: Double?
     let windDirection: Double?
     let humidity: Double?
+    let cloudrate: Double?
     let pressure: Double?
     let visibility: Double?
     let aqiChn: Double?
@@ -47,6 +48,8 @@ extension CYHourly {
         }
         var humidityMap: [String: Double] = [:]
         for item in humidity ?? [] { humidityMap[item.datetime] = item.value }
+        var cloudrateMap: [String: Double] = [:]
+        for item in cloudrate ?? [] { cloudrateMap[item.datetime] = item.value }
         var pressureMap: [String: Double] = [:]
         for item in pressure ?? [] { pressureMap[item.datetime] = item.value }
         var visibilityMap: [String: Double] = [:]
@@ -71,6 +74,7 @@ extension CYHourly {
                 windSpeed: windSpeedMap[datetime],
                 windDirection: windDirMap[datetime],
                 humidity: humidityMap[datetime],
+                cloudrate: cloudrateMap[datetime],
                 pressure: pressureMap[datetime],
                 visibility: visibilityMap[datetime],
                 aqiChn: aqiChnMap[datetime],

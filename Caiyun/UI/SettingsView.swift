@@ -102,8 +102,25 @@ struct WeatherCardCustomizeView: View {
         )
     }
 
+    private func realtimeBinding(_ metric: RealtimeMetric) -> Binding<Bool> {
+        Binding(
+            get: { settings.visibleRealtimeMetrics.contains(metric) },
+            set: { settings.setRealtimeMetric(metric, enabled: $0) }
+        )
+    }
+
     var body: some View {
         List {
+            Section {
+                ForEach(RealtimeMetric.allCases) { metric in
+                    Toggle(metric.title, isOn: realtimeBinding(metric))
+                }
+            } header: {
+                Text("首页实况指标")
+            } footer: {
+                Text("控制在顶部实况卡片中显示的指标；点开“完整实况与今日详情”始终显示全部数据。")
+            }
+
             Section {
                 ForEach(HourlyCardField.allCases) { field in
                     Toggle(field.title, isOn: hourlyBinding(field))

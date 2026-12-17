@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum HourlyMetric: String, CaseIterable, Identifiable {
-    case temperature, precipitation, wind, humidity, aqi
+    case temperature, precipitation, wind, humidity, pressure, visibility, cloudrate, aqi
 
     var id: String { rawValue }
     var title: String {
@@ -10,6 +10,9 @@ enum HourlyMetric: String, CaseIterable, Identifiable {
         case .precipitation: return "降水"
         case .wind: return "风速"
         case .humidity: return "湿度"
+        case .pressure: return "气压"
+        case .visibility: return "能见度"
+        case .cloudrate: return "云量"
         case .aqi: return "AQI"
         }
     }
@@ -19,6 +22,9 @@ enum HourlyMetric: String, CaseIterable, Identifiable {
         case .precipitation: return "cloud.rain"
         case .wind: return "wind"
         case .humidity: return "humidity.fill"
+        case .pressure: return "gauge.with.dots.needle.33percent"
+        case .visibility: return "eye.fill"
+        case .cloudrate: return "cloud.fill"
         case .aqi: return "aqi.medium"
         }
     }
@@ -72,13 +78,36 @@ struct HourlyDetailView: View {
                         .padding(.top, 80)
                 } else {
                     VStack(spacing: 14) {
-                        Picker("数据指标", selection: $metric) {
-                            ForEach(HourlyMetric.allCases) { item in
-                                Text(item.title).tag(item)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(HourlyMetric.allCases) { item in
+                                    Button {
+                                        withAnimation(.easeInOut(duration: 0.18)) {
+                                            metric = item
+                                        }
+                                    } label: {
+                                        HStack(spacing: 5) {
+                                            Image(systemName: item.symbol)
+                                                .font(.caption2.weight(.semibold))
+                                            Text(item.title)
+                                                .font(.footnote.weight(.semibold))
+                                        }
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 8)
+                                        .foregroundStyle(metric == item ? Color.white : CYTheme.secondaryText)
+                                        .background(
+                                            metric == item ? CYTheme.accent : CYTheme.tileBackground,
+                                            in: Capsule()
+                                        )
+                                        .contentShape(Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityAddTraits(metric == item ? .isSelected : [])
+                                }
                             }
+                            .padding(.horizontal, 16)
                         }
-                        .pickerStyle(.segmented)
-                        .padding(.horizontal, 16)
+                        .accessibilityLabel("数据指标")
 
                         Picker("时间范围", selection: $range) {
                             ForEach(HourlyRange.allCases) { item in
@@ -151,6 +180,7 @@ struct HourlyDetailView: View {
                 SmallInfoCell(title: "降水概率", value: probabilityText(point))
                 SmallInfoCell(title: "风速", value: windText(point))
                 SmallInfoCell(title: "湿度", value: CYFormat.percent(point.humidity))
+                SmallInfoCell(title: "云量", value: CYFormat.percent(point.cloudrate))
                 SmallInfoCell(title: "气压", value: settings.pressure(point.pressure))
                 SmallInfoCell(title: "能见度", value: settings.visibility(point.visibility))
                 SmallInfoCell(title: "空气质量", value: aqiText(point.aqiChn))
@@ -243,6 +273,12 @@ struct HourlyDetailView: View {
             return point.windSpeed.map(settings.windSpeedNumber)
         case .humidity:
             return point.humidity.map { $0 * 100 }
+        case .pressure:
+            return point.pressure.map { settings.pressureUnit.value($0) }
+        case .visibility:
+            return point.visibility.map { settings.distanceUnit.convert($0) }
+        case .cloudrate:
+            return point.cloudrate.map { $0 * 100 }
         case .aqi:
             return point.aqiChn
         }
@@ -265,6 +301,9 @@ struct HourlyDetailView: View {
         case .precipitation: return CYTheme.accent
         case .wind: return Color(red: 0.26, green: 0.66, blue: 0.72)
         case .humidity: return Color(red: 0.22, green: 0.64, blue: 0.90)
+        case .pressure: return Color(red: 0.55, green: 0.50, blue: 0.86)
+        case .visibility: return Color(red: 0.18, green: 0.62, blue: 0.58)
+        case .cloudrate: return Color(red: 0.52, green: 0.60, blue: 0.68)
         case .aqi: return Color.cyHex(CYFormat.aqiColorHex(selectedPoint?.aqiChn))
         }
     }
@@ -285,6 +324,17 @@ struct HourlyDetailView: View {
             }
         case .humidity:
             return "\(Int(value.rounded()))%"
+        case .pressure:
+            switch settings.pressureUnit {
+            case .hpa: return String(format: "%.0f hPa", value)
+            case .mmhg: return String(format: "%.0f mmHg", value)
+            case .inhg: return String(format: "%.2f inHg", value)
+            }
+        case .visibility:
+            let suffix = settings.distanceUnit == .kilometer ? "km" : "mi"
+            return String(format: value >= 10 ? "%.0f %@" : "%.1f %@", value, suffix)
+        case .cloudrate:
+            return "\(Int(value.rounded()))%"
         case .aqi:
             return "\(Int(value.rounded()))"
         }
@@ -300,6 +350,12 @@ struct HourlyDetailView: View {
             return settings.windSpeed(point.windSpeed)
         case .humidity:
             return CYFormat.percent(point.humidity)
+        case .pressure:
+            return settings.pressure(point.pressure)
+        case .visibility:
+            return settings.visibility(point.visibility)
+        case .cloudrate:
+            return CYFormat.percent(point.cloudrate)
         case .aqi:
             return point.aqiChn.map { "\(Int($0.rounded()))" } ?? "--"
         }

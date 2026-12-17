@@ -141,6 +141,9 @@ struct HomeView: View {
         case .daily:
             DailyCard(daily: result.daily, cityName: store.selectedCity?.name)
                 .id(section.rawValue)
+        case .sun:
+            SunCard(daily: result.daily, cityName: store.selectedCity?.name)
+                .id(section.rawValue)
         case .aqi:
             AirQualityCard(air: result.realtime?.airQuality, hourly: result.hourly?.airQuality, cityName: store.selectedCity?.name)
                 .id(section.rawValue)
