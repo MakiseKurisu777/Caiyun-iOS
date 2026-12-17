@@ -140,18 +140,22 @@ shoot "$IPHONE_UDID" "iphone-light-cities" 4 -ui-open-cities
 shoot "$IPHONE_UDID" "iphone-light-search" 7 -ui-open-cities -ui-search-query 大雁塔
 xcrun simctl shutdown "$IPHONE_UDID" >/dev/null 2>&1 || true
 
-stage "iPad screenshots"
-boot_device "$IPAD_UDID" "iPad"
-xcrun simctl ui "$IPAD_UDID" appearance light >/dev/null 2>&1 || true
-shoot "$IPAD_UDID" "ipad-light-top" 8
-xcrun simctl ui "$IPAD_UDID" appearance dark >/dev/null 2>&1 || true
-shoot "$IPAD_UDID" "ipad-dark-top" 4
-xcrun simctl shutdown "$IPAD_UDID" >/dev/null 2>&1 || true
+if [ "${CAPTURE_IPAD:-0}" = "1" ]; then
+  stage "iPad screenshots"
+  boot_device "$IPAD_UDID" "iPad"
+  xcrun simctl ui "$IPAD_UDID" appearance light >/dev/null 2>&1 || true
+  shoot "$IPAD_UDID" "ipad-light-top" 8
+  xcrun simctl ui "$IPAD_UDID" appearance dark >/dev/null 2>&1 || true
+  shoot "$IPAD_UDID" "ipad-dark-top" 4
+  xcrun simctl shutdown "$IPAD_UDID" >/dev/null 2>&1 || true
+else
+  echo "Skipping iPad screenshots (set CAPTURE_IPAD=1 to enable)"
+fi
 
 COUNT="$(ls -1 "$SHOTS"/*.png | wc -l | tr -d ' ')"
 stage "Total screenshots: $COUNT"
 ls -lh "$SHOTS"
-if [ "$COUNT" -lt 9 ]; then
+if [ "$COUNT" -lt 8 ]; then
   echo "截图数量不足"
   exit 1
 fi

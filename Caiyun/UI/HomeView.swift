@@ -81,6 +81,11 @@ struct HomeView: View {
                                     .id("life")
                                 FooterBlock(updated: store.lastUpdated)
                                     .id("bottom")
+                                #if DEBUG
+                                if DebugLaunch.section != nil {
+                                    Color.clear.frame(height: 600)
+                                }
+                                #endif
                             }
                             .padding(.horizontal, 16)
                             .padding(.vertical, 10)
