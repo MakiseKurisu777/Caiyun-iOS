@@ -81,7 +81,7 @@ jobs:
           compression-level: 0
 
       - name: Build simulator app and capture UI screenshots
-        timeout-minutes: 12
+        timeout-minutes: 16
         run: bash Scripts/capture-ui.sh
 
       - name: Upload UI screenshots

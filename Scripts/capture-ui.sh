@@ -97,21 +97,12 @@ echo "iPad:   $IPAD_NAME ($IPAD_UDID) $IPAD_RUNTIME"
 boot_device() {
   local udid="$1" label="$2"
   stage "$label boot $udid"
-  xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true
-  run_limited 90 xcrun simctl boot "$udid" >/dev/null 2>&1 || true
-  local state="" i=0
-  for i in $(seq 1 45); do
-    state="$(run_limited 30 xcrun simctl list devices -j | python3 -c 'import json,sys; udid=sys.argv[1]; d=json.load(sys.stdin); print(next((x.get("state","") for rt in d.get("devices",{}).values() for x in rt if x.get("udid")==udid), ""))' "$udid" 2>/dev/null || true)"
-    if [ "$state" = "Booted" ]; then break; fi
-    sleep 2
-  done
-  stage "$label state=$state (loop=$i)"
-  if [ "$state" != "Booted" ]; then
-    xcrun simctl list devices
-    echo "$label failed to boot"
-    exit 1
-  fi
-  run_limited 120 xcrun simctl install "$udid" "$APP"
+  run_limited 30 xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true
+  run_limited 30 xcrun simctl boot "$udid" >/dev/null 2>&1 || true
+  # 首次冷启动模拟器在 CI runner 上约需 4-5 分钟，bootstatus -b 会阻塞到启动完成
+  run_limited 480 xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1 || true
+  stage "$label bootstatus done"
+  run_limited 90 xcrun simctl install "$udid" "$APP"
   stage "$label installed app"
 }
 
