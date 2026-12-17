@@ -90,10 +90,20 @@ struct DailyPoint: Identifiable, Equatable {
     let min: Double
     let max: Double
     let precipitation: Double?
+    let precipitationMin: Double?
+    let precipitationMax: Double?
     let humidity: Double?
     let windSpeed: Double?
     let windDirection: Double?
+    let windMaxSpeed: Double?
+    let windMaxDirection: Double?
     let aqi: Double?
+    let aqiMax: Double?
+    let aqiMin: Double?
+    let pm25: Double?
+    let pressure: Double?
+    let visibility: Double?
+    let cloudrate: Double?
     let sunrise: String?
     let sunset: String?
 
@@ -113,10 +123,14 @@ extension CYDaily {
             let high = item.max ?? item.avg
             guard let low, let high else { return nil }
             let skycon = skycon?.first(where: { String($0.date.prefix(10)) == dayKey })?.value
-            let precipitation = precipitation?.first(where: { String($0.date.prefix(10)) == dayKey })?.avg
+            let precipRange = precipitation?.first(where: { String($0.date.prefix(10)) == dayKey })
             let humidity = humidity?.first(where: { String($0.date.prefix(10)) == dayKey })?.avg
-            let wind = wind?.first(where: { String($0.date.prefix(10)) == dayKey })?.avg
-            let aqi = airQuality?.aqi?.first(where: { String($0.date.prefix(10)) == dayKey })?.avg?.chn
+            let windItem = wind?.first(where: { String($0.date.prefix(10)) == dayKey })
+            let aqiItem = airQuality?.aqi?.first(where: { String($0.date.prefix(10)) == dayKey })
+            let pm25 = airQuality?.pm25?.first(where: { String($0.date.prefix(10)) == dayKey })?.avg
+            let pressure = pressure?.first(where: { String($0.date.prefix(10)) == dayKey })?.avg
+            let visibility = visibility?.first(where: { String($0.date.prefix(10)) == dayKey })?.avg
+            let cloudrate = cloudrate?.first(where: { String($0.date.prefix(10)) == dayKey })?.avg
             let astro = astro?.first(where: { String($0.date.prefix(10)) == dayKey })
             return DailyPoint(
                 id: dayKey,
@@ -126,11 +140,21 @@ extension CYDaily {
                 skycon: skycon,
                 min: low,
                 max: high,
-                precipitation: precipitation,
+                precipitation: precipRange?.avg,
+                precipitationMin: precipRange?.min,
+                precipitationMax: precipRange?.max,
                 humidity: humidity,
-                windSpeed: wind?.speed,
-                windDirection: wind?.direction,
-                aqi: aqi,
+                windSpeed: windItem?.avg?.speed,
+                windDirection: windItem?.avg?.direction,
+                windMaxSpeed: windItem?.max?.speed,
+                windMaxDirection: windItem?.max?.direction,
+                aqi: aqiItem?.avg?.chn,
+                aqiMax: aqiItem?.max?.chn,
+                aqiMin: aqiItem?.min?.chn,
+                pm25: pm25,
+                pressure: pressure,
+                visibility: visibility,
+                cloudrate: cloudrate,
                 sunrise: astro?.sunrise?.time,
                 sunset: astro?.sunset?.time
             )

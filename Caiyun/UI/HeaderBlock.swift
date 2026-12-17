@@ -21,17 +21,30 @@ struct HeaderBlock: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 6) {
+            HStack(alignment: .top, spacing: 8) {
                 Image(systemName: city?.isCurrent == true ? "location.fill" : "mappin.circle.fill")
                     .font(.caption.weight(.semibold))
-                Text(city?.name ?? "当前位置")
-                    .font(.headline)
-                    .accessibilityAddTraits(.isHeader)
+                    .padding(.top, 2)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(city?.name ?? "当前位置")
+                        .font(.headline)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .accessibilityAddTraits(.isHeader)
+                    if let address = city?.address?.trimmingCharacters(in: .whitespacesAndNewlines), !address.isEmpty {
+                        Text(address)
+                            .font(.caption2)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                            .foregroundStyle(CYTheme.tertiaryText)
+                    }
+                }
                 Spacer(minLength: 4)
                 if let today {
                     Text("最高 \(settings.temperature(today.max))  最低 \(settings.temperature(today.min))")
                         .font(.footnote)
                         .monospacedDigit()
+                        .padding(.top, 2)
                 }
             }
             .foregroundStyle(CYTheme.secondaryText)

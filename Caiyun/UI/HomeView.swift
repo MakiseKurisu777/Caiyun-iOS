@@ -65,12 +65,11 @@ struct HomeView: View {
                         .accessibilityLabel("设置")
                     }
                 }
-                .sheet(isPresented: $showCities) {
+                .fullScreenCover(isPresented: $showCities) {
                     CityListView()
                         .environmentObject(store)
                         .environmentObject(locationService)
                         .environmentObject(settings)
-                        .presentationDragIndicator(.visible)
                 }
                 .task {
                     await store.bootstrap()
@@ -131,7 +130,7 @@ struct HomeView: View {
     private func sectionView(_ section: HomeSection, result: CYResult) -> some View {
         switch section {
         case .minutely:
-            MinutelyCard(minutely: result.minutely, keypoint: result.forecastKeypoint)
+            MinutelyCard(minutely: result.minutely, keypoint: result.forecastKeypoint, cityName: store.selectedCity?.name)
                 .id(section.rawValue)
         case .hourly:
             HourlyCard(hourly: result.hourly, cityName: store.selectedCity?.name)
@@ -140,10 +139,10 @@ struct HomeView: View {
             DailyTrendCard(daily: result.daily)
                 .id(section.rawValue)
         case .daily:
-            DailyCard(daily: result.daily)
+            DailyCard(daily: result.daily, cityName: store.selectedCity?.name)
                 .id(section.rawValue)
         case .aqi:
-            AirQualityCard(air: result.realtime?.airQuality, hourlyAQI: result.hourly?.airQuality?.aqi)
+            AirQualityCard(air: result.realtime?.airQuality, hourly: result.hourly?.airQuality, cityName: store.selectedCity?.name)
                 .id(section.rawValue)
         case .life:
             LifeIndexCard(daily: result.daily, realtime: result.realtime)

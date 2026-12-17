@@ -3,10 +3,15 @@ import SwiftUI
 struct DailyTrendCard: View {
     let daily: CYDaily?
     @EnvironmentObject private var settings: AppSettings
-    @State private var selectedIndex: Int? = nil
+    @State private var selectedIndex: Int? = 0
+    @State private var showAll = false
+
+    private var allPoints: [DailyPoint] {
+        daily?.dailyPoints(limit: 15) ?? []
+    }
 
     private var points: [DailyPoint] {
-        daily?.dailyPoints(limit: 15) ?? []
+        showAll ? allPoints : Array(allPoints.prefix(7))
     }
 
     private var highs: [Double] {
@@ -23,7 +28,7 @@ struct DailyTrendCard: View {
         var index = 0
         while index < points.count {
             result.append(ChartLabel(index: index, text: points[index].shortDate))
-            index += 2
+            index += points.count > 9 ? 2 : 1
         }
         return result
     }
@@ -40,7 +45,7 @@ struct DailyTrendCard: View {
         if !points.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {
-                    SectionTitle(title: "15 天温度趋势", systemImage: "chart.xyaxis.line")
+                    SectionTitle(title: showAll ? "15 天温度趋势" : "7 天温度趋势", systemImage: "chart.xyaxis.line")
                     Spacer()
                     legend(color: Color(red: 0.99, green: 0.62, blue: 0.18), text: "最高")
                     legend(color: Color(red: 0.29, green: 0.56, blue: 0.98), text: "最低")
@@ -70,13 +75,42 @@ struct DailyTrendCard: View {
                     lows: lows,
                     labels: chartLabels,
                     valueFormatter: { "\(Int($0.rounded()))°" },
+                    bubbleText: { index in
+                        guard index >= 0, index < points.count else { return "" }
+                        let point = points[index]
+                        return "\(point.label) \(point.shortDate)  高 \(settings.temperature(point.max)) 低 \(settings.temperature(point.min))"
+                    },
                     selectedIndex: $selectedIndex
                 )
-                .frame(height: 205)
+                .frame(height: 215)
 
-                Text("单位 \(settings.temperatureUnit.shortTitle) · 在曲线上拖动查看任意一天")
-                    .font(.caption2)
-                    .foregroundStyle(CYTheme.tertiaryText)
+                HStack(spacing: 8) {
+                    Text("单位 \(settings.temperatureUnit.shortTitle) · 按住曲线左右滑动")
+                        .font(.caption2)
+                        .foregroundStyle(CYTheme.tertiaryText)
+                    Spacer(minLength: 4)
+                    if allPoints.count > 7 {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                showAll.toggle()
+                                if let index = selectedIndex, index >= (showAll ? allPoints.count : 7) {
+                                    selectedIndex = max((showAll ? allPoints.count : 7) - 1, 0)
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 3) {
+                                Text(showAll ? "收起至 7 天" : "展开 15 天")
+                                Image(systemName: showAll ? "chevron.up" : "chevron.down")
+                                    .font(.caption2.weight(.semibold))
+                            }
+                            .font(.caption.weight(.semibold))
+                            .padding(.vertical, 4)
+                            .padding(.leading, 4)
+                            .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel(showAll ? "收起至 7 天趋势" : "展开至 15 天趋势")
+                    }
+                }
             }
             .cyCard()
         }

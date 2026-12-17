@@ -65,32 +65,63 @@ enum CityCatalog {
 }
 
 enum CityResolver {
-    /// 逆地理编码拿到城市名：优先彩云 v3 geo/reverse，失败回退 CoreLocation。
-    static func reverseName(latitude: Double, longitude: Double) async -> String? {
-        if let result = try? await CaiyunClient.shared.reversePlace(latitude: latitude, longitude: longitude),
-           let city = cityName(from: result) {
-            return city
-        }
-
-        let geocoder = CLGeocoder()
-        let location = CLLocation(latitude: latitude, longitude: longitude)
-        let placemarks = try? await geocoder.reverseGeocodeLocation(location, preferredLocale: Locale(identifier: "zh_CN"))
-        guard let placemark = placemarks?.first else { return nil }
-        let candidates = [placemark.locality, placemark.subAdministrativeArea, placemark.administrativeArea, placemark.name]
-        return candidates.compactMap { $0 }.first { !$0.isEmpty }
+    struct ResolvedPlace {
+        /// 用于标题的短地址，如“临潼区 陕鼓大道”。
+        let name: String
+        /// 完整地址，如“陕西省 西安市 临潼区 陕鼓大道”。
+        let address: String?
     }
 
-    private static func cityName(from result: CYReverseResult) -> String? {
-        let parts = (result.address ?? "")
-            .split(whereSeparator: { $0 == " " || $0 == "," || $0 == "·" })
-            .map(String.init)
-        if let city = parts.first(where: { part in
-            part.hasSuffix("市") || part.hasSuffix("自治州") || part.hasSuffix("地区") || part.hasSuffix("盟")
-        }) {
-            return city
+    /// 逆地理编码：优先 CoreLocation 获取街道/POI 级详细地址，失败时回退彩云 v3 逆地理。
+    static func reversePlace(latitude: Double, longitude: Double) async -> ResolvedPlace? {
+        let geocoder = CLGeocoder()
+        let location = CLLocation(latitude: latitude, longitude: longitude)
+        if let placemarks = try? await geocoder.reverseGeocodeLocation(location, preferredLocale: Locale(identifier: "zh_CN")),
+           let placemark = placemarks.first {
+            let province = clean(placemark.administrativeArea)
+            let city = clean(placemark.locality) ?? province
+            let district = clean(placemark.subLocality) ?? clean(placemark.subAdministrativeArea)
+            let street = clean(placemark.thoroughfare)
+            let poi = clean(placemark.name)
+
+            var shortParts: [String] = []
+            for part in [district, street] {
+                if let part, !part.isEmpty, !shortParts.contains(part) { shortParts.append(part) }
+            }
+            if shortParts.isEmpty, let poi, !shortParts.contains(poi) { shortParts.append(poi) }
+            if shortParts.isEmpty, let city, !shortParts.contains(city) { shortParts.append(city) }
+
+            var fullParts: [String] = []
+            for part in [province, city, district, street, poi] {
+                if let part, !part.isEmpty, !fullParts.contains(part) { fullParts.append(part) }
+            }
+
+            let shortName = shortParts.joined(separator: " ")
+            let fullAddress = fullParts.joined(separator: " ")
+            if !shortName.isEmpty || !fullAddress.isEmpty {
+                return ResolvedPlace(
+                    name: shortName.isEmpty ? (fullAddress.isEmpty ? "当前位置" : fullAddress) : shortName,
+                    address: fullAddress.isEmpty ? nil : fullAddress
+                )
+            }
         }
-        if let name = result.name, !name.isEmpty { return name }
-        return parts.last
+
+        if let result = try? await CaiyunClient.shared.reversePlace(latitude: latitude, longitude: longitude) {
+            let address = clean(result.address)
+            let name = clean(result.name)
+            if let name, !name.isEmpty {
+                return ResolvedPlace(name: name, address: address)
+            }
+            if let address, !address.isEmpty {
+                return ResolvedPlace(name: address, address: address)
+            }
+        }
+        return nil
+    }
+
+    private static func clean(_ value: String?) -> String? {
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+        return trimmed
     }
 
     /// 城市/地点搜索：热门城市 + 彩云 v3 地点搜索（结果缺少城市时回退 MapKit 补充），
@@ -125,7 +156,7 @@ enum CityResolver {
         }
 
         for city in CityCatalog.builtin where city.name.contains(keyword) || keyword.contains(city.name) {
-            append(CitySuggestion(name: city.name, subtitle: "热门城市", latitude: city.latitude, longitude: city.longitude, kind: .city))
+            append(CitySuggestion(name: city.name, subtitle: nil, latitude: city.latitude, longitude: city.longitude, kind: .city))
         }
 
         var hasCityResult = !results.isEmpty

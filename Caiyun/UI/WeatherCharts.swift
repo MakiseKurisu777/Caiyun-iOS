@@ -153,6 +153,7 @@ struct MiniCurveChart: View {
                             )
                     }
                 }
+                .frame(width: size.width, height: size.height, alignment: .topLeading)
             }
             .frame(height: chartHeight)
 
@@ -175,13 +176,16 @@ struct MiniCurveChart: View {
     }
 }
 
-/// 可拖拽选中的大号曲线/柱状图，用于逐小时数据详情。
+/// 可按住左右滑动选中的大号曲线/柱状图：全区域命中 + 高优先级拖拽 + 跟随气泡读数。
 struct InteractiveLineChart: View {
     let values: [Double]
     let labels: [ChartLabel]
     var tint: Color = CYTheme.accent
     var barMode: Bool = false
     var valueFormatter: (Double) -> String
+    var showsBubble: Bool = true
+    var leadingInset: CGFloat = 46
+    var bubbleTitle: ((Int) -> String)? = nil
     @Binding var selectedIndex: Int?
 
     private var range: (min: Double, max: Double) {
@@ -195,9 +199,9 @@ struct InteractiveLineChart: View {
     var body: some View {
         GeometryReader { geo in
             let size = geo.size
-            let leading: CGFloat = 46
+            let leading = leadingInset
             let trailing: CGFloat = 10
-            let top: CGFloat = 14
+            let top: CGFloat = showsBubble ? 40 : 14
             let bottom: CGFloat = 24
             let plot = CGRect(
                 x: leading,
@@ -225,7 +229,7 @@ struct InteractiveLineChart: View {
                         .foregroundStyle(CYTheme.secondaryText)
                         .monospacedDigit()
                         .lineLimit(1)
-                        .minimumScaleFactor(0.75)
+                        .minimumScaleFactor(0.7)
                         .frame(width: leading - 8, alignment: .trailing)
                         .position(x: (leading - 8) / 2, y: y)
                 }
@@ -234,7 +238,7 @@ struct InteractiveLineChart: View {
                     ForEach(Array(values.enumerated()), id: \.offset) { index, value in
                         let point = points[index]
                         let barHeight = max(plot.maxY - point.y, value > 0 ? 2 : 1.5)
-                        let barWidth = max(min(plot.width / CGFloat(max(values.count, 1)) * 0.55, 14), 3)
+                        let barWidth = max(min(plot.width / CGFloat(max(values.count, 1)) * 0.55, 14), 2)
                         RoundedRectangle(cornerRadius: 3, style: .continuous)
                             .fill(tint.opacity(value > 0 ? 0.78 : 0.16))
                             .frame(width: barWidth, height: barHeight)
@@ -251,6 +255,8 @@ struct InteractiveLineChart: View {
                         )
                     ChartMath.smoothPath(points)
                         .stroke(tint, style: StrokeStyle(lineWidth: 2.6, lineCap: .round, lineJoin: .round))
+                } else if let point = points.first {
+                    Circle().fill(tint).frame(width: 6, height: 6).position(point)
                 }
 
                 ForEach(labels) { label in
@@ -259,7 +265,7 @@ struct InteractiveLineChart: View {
                             .font(.caption2)
                             .foregroundStyle(CYTheme.secondaryText)
                             .position(
-                                x: clampX(points[label.index].x, width: size.width, margin: 18),
+                                x: clampX(points[label.index].x, width: size.width, margin: 16),
                                 y: size.height - 8
                             )
                     }
@@ -271,7 +277,7 @@ struct InteractiveLineChart: View {
                         path.move(to: CGPoint(x: point.x, y: plot.minY))
                         path.addLine(to: CGPoint(x: point.x, y: plot.maxY))
                     }
-                    .stroke(Color.primary.opacity(0.25), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    .stroke(Color.primary.opacity(0.28), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
 
                     if !barMode {
                         Circle()
@@ -285,12 +291,33 @@ struct InteractiveLineChart: View {
                             .frame(width: 5, height: 5)
                             .position(x: point.x, y: max(point.y, plot.maxY - 2))
                     }
+
+                    if showsBubble && selectedIndex < values.count {
+                        let rawTitle = bubbleTitle?(selectedIndex)
+                        let valueText = valueFormatter(values[selectedIndex])
+                        let bubble = rawTitle.map { "\($0) · \(valueText)" } ?? valueText
+                        Text(bubble)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .fixedSize()
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Capsule().fill(tint))
+                            .position(
+                                x: clampX(point.x, width: size.width, margin: min(80, size.width * 0.3)),
+                                y: 15
+                            )
+                    }
                 }
             }
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
             .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .local)
                     .onChanged { gesture in
+                        guard !values.isEmpty else { return }
                         let plotWidth = max(plot.width, 1)
                         let ratio = min(max((gesture.location.x - plot.minX) / plotWidth, 0), 1)
                         let raw = Int((ratio * CGFloat(max(values.count - 1, 1))).rounded())
@@ -303,15 +330,23 @@ struct InteractiveLineChart: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("可拖动查看逐小时数据曲线")
+        .accessibilityHint("按住图表并左右滑动，查看每个时间点的数值")
+        .accessibilityValue(selectedAccessibilityValue)
+    }
+
+    private var selectedAccessibilityValue: String {
+        guard let selectedIndex, selectedIndex >= 0, selectedIndex < values.count else { return "" }
+        return valueFormatter(values[selectedIndex])
     }
 }
 
-/// 15 天最高/最低温度双曲线图。
+/// 逐日最高/最低温度双曲线图，支持按住滑动并显示选中日期气泡。
 struct DailyTrendChart: View {
     let highs: [Double]
     let lows: [Double]
     let labels: [ChartLabel]
     var valueFormatter: (Double) -> String
+    var bubbleText: ((Int) -> String)? = nil
     @Binding var selectedIndex: Int?
 
     private var range: (min: Double, max: Double) {
@@ -323,7 +358,7 @@ struct DailyTrendChart: View {
             let size = geo.size
             let leading: CGFloat = 40
             let trailing: CGFloat = 10
-            let top: CGFloat = 12
+            let top: CGFloat = bubbleText != nil ? 40 : 12
             let bottom: CGFloat = 22
             let plot = CGRect(
                 x: leading,
@@ -408,12 +443,30 @@ struct DailyTrendChart: View {
                     .stroke(Color.primary.opacity(0.25), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
                     Circle().fill(highColor).frame(width: 9, height: 9).position(high)
                     Circle().fill(lowColor).frame(width: 9, height: 9).position(low)
+
+                    if let bubbleText {
+                        Text(bubbleText(selectedIndex))
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .fixedSize()
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Capsule().fill(Color.primary.opacity(0.82)))
+                            .position(
+                                x: clampX(high.x, width: size.width, margin: min(82, size.width * 0.3)),
+                                y: 15
+                            )
+                    }
                 }
             }
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
             .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .local)
                     .onChanged { gesture in
+                        guard !highs.isEmpty else { return }
                         let plotWidth = max(plot.width, 1)
                         let ratio = min(max((gesture.location.x - plot.minX) / plotWidth, 0), 1)
                         let raw = Int((ratio * CGFloat(max(highs.count - 1, 1))).rounded())
@@ -425,6 +478,7 @@ struct DailyTrendChart: View {
             )
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("15 天最高最低温度趋势曲线")
+        .accessibilityLabel("最高最低温度趋势曲线")
+        .accessibilityHint("按住图表并左右滑动，查看任意一天的高低温")
     }
 }

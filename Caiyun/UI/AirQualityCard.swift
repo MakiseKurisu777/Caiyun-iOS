@@ -2,7 +2,12 @@ import SwiftUI
 
 struct AirQualityCard: View {
     let air: CYAirQuality?
-    var hourlyAQI: [CYHourlyAQI]? = nil
+    var hourly: CYHourlyAirQuality? = nil
+    var cityName: String? = nil
+
+    @EnvironmentObject private var settings: AppSettings
+    @State private var showDetail = false
+    @State private var selectedIndex: Int? = 0
 
     private var aqi: Double? {
         air?.aqi?.chn
@@ -17,10 +22,41 @@ struct AirQualityCard: View {
         Color.cyHex(CYFormat.aqiColorHex(aqi))
     }
 
+    private var hourlyItems: [CYHourlyAQI] {
+        Array((hourly?.aqi ?? []).prefix(24))
+    }
+
+    private var hourlyValues: [Double] {
+        var result: [Double] = []
+        var last: Double = 0
+        for item in hourlyItems {
+            if let chn = item.value.chn { last = chn }
+            result.append(last)
+        }
+        return result
+    }
+
     var body: some View {
         if let air {
             VStack(alignment: .leading, spacing: 12) {
-                SectionTitle(title: "空气质量", systemImage: "aqi.medium")
+                HStack {
+                    SectionTitle(title: "空气质量", systemImage: "aqi.medium")
+                    Spacer()
+                    Button {
+                        showDetail = true
+                    } label: {
+                        HStack(spacing: 3) {
+                            Text("详情")
+                            Image(systemName: "chevron.right")
+                                .font(.caption2.weight(.semibold))
+                        }
+                        .font(.caption.weight(.semibold))
+                        .padding(.vertical, 4)
+                        .padding(.leading, 6)
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("查看空气质量详情")
+                }
 
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(aqi.map { String(Int($0.rounded())) } ?? "--")
@@ -40,6 +76,8 @@ struct AirQualityCard: View {
                             .monospacedDigit()
                     }
                 }
+                .contentShape(Rectangle())
+                .onTapGesture { showDetail = true }
 
                 AQIScaleBar(value: aqi)
 
@@ -59,42 +97,55 @@ struct AirQualityCard: View {
                     .foregroundStyle(CYTheme.tertiaryText)
             }
             .cyCard()
+            .sheet(isPresented: $showDetail) {
+                AirQualityDetailView(air: air, hourly: hourly, cityName: cityName)
+                    .environmentObject(settings)
+                    .presentationDragIndicator(.visible)
+            }
         }
     }
 
+    @ViewBuilder
     private var hourlyTrend: some View {
-        let items = Array((hourlyAQI ?? []).prefix(24))
-        guard items.count > 1 else { return AnyView(EmptyView()) }
-        var values: [Double] = []
-        var last: Double = 0
-        for item in items {
-            if let chn = item.value.chn { last = chn }
-            values.append(last)
-        }
-        let labels = stride(from: 0, to: items.count, by: 6).map { index in
-            ChartLabel(index: index, text: index == 0 ? "现在" : CYFormat.hourShort(items[index].datetime))
-        }
-        return AnyView(
+        if hourlyItems.count > 1 {
+            let values = hourlyValues
+            let labels = stride(from: 0, to: hourlyItems.count, by: 6).map { index in
+                ChartLabel(index: index, text: index == 0 ? "现在" : CYFormat.hourShort(hourlyItems[index].datetime))
+            }
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text("24 小时 AQI 趋势")
                         .font(.caption.weight(.medium))
                         .foregroundStyle(CYTheme.secondaryText)
                     Spacer()
-                    Text("拖动查看")
-                        .font(.caption2)
-                        .foregroundStyle(CYTheme.tertiaryText)
+                    if let index = selectedIndex, index >= 0, index < hourlyItems.count {
+                        Text("\(CYFormat.hourDateTime(hourlyItems[index].datetime)) · \(Int(values[index].rounded()))")
+                            .font(.caption2)
+                            .foregroundStyle(CYTheme.secondaryText)
+                            .monospacedDigit()
+                    } else {
+                        Text("按住左右滑动")
+                            .font(.caption2)
+                            .foregroundStyle(CYTheme.tertiaryText)
+                    }
                 }
-                MiniCurveChart(
+                InteractiveLineChart(
                     values: values,
                     labels: labels,
                     tint: levelColor,
                     valueFormatter: { "\(Int($0.rounded()))" },
-                    chartHeight: 74
+                    showsBubble: true,
+                    leadingInset: 34,
+                    bubbleTitle: { index in
+                        guard index >= 0, index < hourlyItems.count else { return "" }
+                        return CYFormat.hourShort(hourlyItems[index].datetime)
+                    },
+                    selectedIndex: $selectedIndex
                 )
+                .frame(height: 170)
             }
             .padding(.top, 4)
-        )
+        }
     }
 
     private func pollutantCard(_ title: String, _ value: Double?, unit: String) -> some View {

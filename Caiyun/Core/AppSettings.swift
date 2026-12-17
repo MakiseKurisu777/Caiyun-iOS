@@ -108,6 +108,29 @@ enum DistanceUnit: String, CaseIterable, Identifiable {
     }
 }
 
+enum PrecipitationUnit: String, CaseIterable, Identifiable {
+    case millimeter, inch
+
+    var id: String { rawValue }
+    var title: String { self == .millimeter ? "毫米 (mm)" : "英寸 (in)" }
+    var shortTitle: String { self == .millimeter ? "mm" : "in" }
+
+    func value(_ mm: Double) -> Double {
+        self == .millimeter ? mm : mm / 25.4
+    }
+
+    func format(_ mm: Double?) -> String {
+        guard let mm else { return "--" }
+        let converted = value(mm)
+        switch self {
+        case .millimeter:
+            return converted >= 10 ? String(format: "%.0f mm", converted) : String(format: "%.1f mm", converted)
+        case .inch:
+            return String(format: "%.2f in", converted)
+        }
+    }
+}
+
 enum AppAppearance: String, CaseIterable, Identifiable {
     case system, light, dark
 
@@ -139,8 +162,8 @@ enum HomeSection: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .minutely: return "未来 2 小时降水"
         case .hourly: return "逐小时预报与温度曲线"
-        case .trend: return "15 天温度趋势"
-        case .daily: return "15 天逐日预报"
+        case .trend: return "温度趋势（默认 7 天，可展开 15 天）"
+        case .daily: return "逐日预报（默认 7 天，可展开 15 天）"
         case .aqi: return "空气质量"
         case .life: return "生活指数"
         }
@@ -154,6 +177,35 @@ enum HomeSection: String, CaseIterable, Identifiable, Codable {
         case .daily: return "calendar"
         case .aqi: return "aqi.medium"
         case .life: return "figure.walk"
+        }
+    }
+}
+
+enum HourlyCardField: String, CaseIterable, Identifiable {
+    case precipitationProbability, precipitationAmount, wind, humidity, aqi
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .precipitationProbability: return "降水概率"
+        case .precipitationAmount: return "降水量"
+        case .wind: return "风速"
+        case .humidity: return "湿度"
+        case .aqi: return "空气质量"
+        }
+    }
+}
+
+enum DailyRowField: String, CaseIterable, Identifiable {
+    case humidity, wind, aqi, sun
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .humidity: return "湿度"
+        case .wind: return "风速"
+        case .aqi: return "空气质量"
+        case .sun: return "日出日落"
         }
     }
 }
@@ -173,6 +225,10 @@ final class AppSettings: ObservableObject {
         static let appearance = "caiyun.settings.appearance.v1"
         static let sectionOrder = "caiyun.settings.sectionOrder.v1"
         static let hiddenSections = "caiyun.settings.hiddenSections.v1"
+        static let precipitation = "caiyun.settings.precipitation.v1"
+        static let hourlyFields = "caiyun.settings.hourlyFields.v1"
+        static let dailyFields = "caiyun.settings.dailyFields.v1"
+        static let defaultHourlyMetric = "caiyun.settings.defaultHourlyMetric.v1"
     }
 
     @Published var temperatureUnit: TemperatureUnit {
@@ -189,6 +245,18 @@ final class AppSettings: ObservableObject {
     }
     @Published var appearance: AppAppearance {
         didSet { defaults.set(appearance.rawValue, forKey: Key.appearance) }
+    }
+    @Published var precipitationUnit: PrecipitationUnit {
+        didSet { defaults.set(precipitationUnit.rawValue, forKey: Key.precipitation) }
+    }
+    @Published var hourlyFields: Set<HourlyCardField> {
+        didSet { defaults.set(hourlyFields.map(\.rawValue), forKey: Key.hourlyFields) }
+    }
+    @Published var dailyFields: Set<DailyRowField> {
+        didSet { defaults.set(dailyFields.map(\.rawValue), forKey: Key.dailyFields) }
+    }
+    @Published var defaultHourlyMetric: HourlyMetric {
+        didSet { defaults.set(defaultHourlyMetric.rawValue, forKey: Key.defaultHourlyMetric) }
     }
     @Published var sectionOrder: [HomeSection] {
         didSet { saveSections() }
@@ -208,6 +276,18 @@ final class AppSettings: ObservableObject {
         pressureUnit = PressureUnit(rawValue: d.string(forKey: Key.pressure) ?? "") ?? .hpa
         distanceUnit = DistanceUnit(rawValue: d.string(forKey: Key.distance) ?? "") ?? .kilometer
         appearance = AppAppearance(rawValue: d.string(forKey: Key.appearance) ?? "") ?? .system
+        precipitationUnit = PrecipitationUnit(rawValue: d.string(forKey: Key.precipitation) ?? "") ?? .millimeter
+        if let raw = d.stringArray(forKey: Key.hourlyFields) {
+            hourlyFields = Set(raw.compactMap(HourlyCardField.init(rawValue:)))
+        } else {
+            hourlyFields = [.precipitationProbability]
+        }
+        if let raw = d.stringArray(forKey: Key.dailyFields) {
+            dailyFields = Set(raw.compactMap(DailyRowField.init(rawValue:)))
+        } else {
+            dailyFields = [.humidity, .wind]
+        }
+        defaultHourlyMetric = HourlyMetric(rawValue: d.string(forKey: Key.defaultHourlyMetric) ?? "") ?? .temperature
 
         if let orderRaw = d.stringArray(forKey: Key.sectionOrder) {
             let decoded = orderRaw.compactMap(HomeSection.init(rawValue:))
@@ -240,6 +320,22 @@ final class AppSettings: ObservableObject {
     func resetSections() {
         sectionOrder = Self.defaultOrder
         hiddenSections = []
+    }
+
+    func setHourlyField(_ field: HourlyCardField, enabled: Bool) {
+        if enabled {
+            hourlyFields.insert(field)
+        } else {
+            hourlyFields.remove(field)
+        }
+    }
+
+    func setDailyField(_ field: DailyRowField, enabled: Bool) {
+        if enabled {
+            dailyFields.insert(field)
+        } else {
+            dailyFields.remove(field)
+        }
     }
 
     // MARK: 格式化
@@ -277,5 +373,14 @@ final class AppSettings: ObservableObject {
 
     func visibility(_ km: Double?) -> String {
         distanceUnit.format(km)
+    }
+
+    func precipitation(_ mm: Double?) -> String {
+        precipitationUnit.format(mm)
+    }
+
+    func precipitationIntensity(_ mmPerHour: Double?) -> String {
+        guard let mmPerHour else { return "--" }
+        return "\(precipitationUnit.format(mmPerHour))/h"
     }
 }

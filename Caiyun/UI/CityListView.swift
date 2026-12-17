@@ -44,7 +44,7 @@ struct CityListView: View {
                 }
             }
             .listStyle(.insetGrouped)
-            .navigationTitle("城市")
+            .navigationTitle("切换地址")
             .navigationBarTitleDisplayMode(.inline)
             .searchable(
                 text: $query,
@@ -60,7 +60,13 @@ struct CityListView: View {
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("关闭") { dismiss() }
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.body.weight(.semibold))
+                    }
+                    .accessibilityLabel("返回")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     if trimmedQuery.isEmpty {
@@ -183,14 +189,17 @@ struct CityListView: View {
                 .foregroundStyle(CYTheme.accent)
                 .frame(width: 24)
             VStack(alignment: .leading, spacing: 2) {
-                Text("当前位置")
+                Text(currentCity?.name ?? "当前位置")
+                    .font(.body.weight(.medium))
                     .foregroundStyle(.primary)
+                    .lineLimit(1)
                 if let current = currentCity {
-                    Text(current.name)
+                    Text((current.address ?? "").isEmpty ? "当前位置 · 点按重新定位" : (current.address ?? ""))
                         .font(.caption)
                         .foregroundStyle(CYTheme.secondaryText)
+                        .lineLimit(2)
                 } else {
-                    Text("点按获取所在城市天气")
+                    Text("点按获取当前位置与详细地址")
                         .font(.caption)
                         .foregroundStyle(CYTheme.secondaryText)
                 }
@@ -256,9 +265,17 @@ struct CityListView: View {
             Image(systemName: "building.2.fill")
                 .foregroundStyle(CYTheme.secondaryText)
                 .frame(width: 22)
-            Text(city.name)
-                .foregroundStyle(.primary)
-                .lineLimit(1)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(city.name)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                if let address = city.address?.trimmingCharacters(in: .whitespacesAndNewlines), !address.isEmpty {
+                    Text(address)
+                        .font(.caption)
+                        .foregroundStyle(CYTheme.secondaryText)
+                        .lineLimit(2)
+                }
+            }
             Spacer(minLength: 4)
             if store.selectedCityID == city.id {
                 Image(systemName: "checkmark")
@@ -269,7 +286,7 @@ struct CityListView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(city.name + (store.selectedCityID == city.id ? "，当前选中" : ""))
+        .accessibilityLabel(city.name + ((city.address ?? "").isEmpty ? "" : "，\(city.address ?? "")") + (store.selectedCityID == city.id ? "，当前选中" : ""))
     }
 
     // MARK: - 搜索结果
@@ -327,7 +344,12 @@ struct CityListView: View {
 
     private func suggestionRow(_ suggestion: CitySuggestion) -> some View {
         Button {
-            store.addCity(name: suggestion.name, latitude: suggestion.latitude, longitude: suggestion.longitude)
+            store.addCity(
+                name: suggestion.name,
+                address: suggestion.subtitle,
+                latitude: suggestion.latitude,
+                longitude: suggestion.longitude
+            )
             query = ""
             suggestions = []
             dismiss()
@@ -402,8 +424,13 @@ struct CityListView: View {
                 let location = try await locationService.requestLocation()
                 let latitude = location.coordinate.latitude
                 let longitude = location.coordinate.longitude
-                let name = await CityResolver.reverseName(latitude: latitude, longitude: longitude)
-                await store.updateCurrentLocation(latitude: latitude, longitude: longitude, name: name)
+                let resolved = await CityResolver.reversePlace(latitude: latitude, longitude: longitude)
+                await store.updateCurrentLocation(
+                    latitude: latitude,
+                    longitude: longitude,
+                    name: resolved?.name,
+                    address: resolved?.address
+                )
                 locating = false
                 dismiss()
             } catch {

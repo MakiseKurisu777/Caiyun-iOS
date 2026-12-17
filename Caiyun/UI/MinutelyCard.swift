@@ -3,6 +3,11 @@ import SwiftUI
 struct MinutelyCard: View {
     let minutely: CYMinutely?
     let keypoint: String?
+    var cityName: String? = nil
+
+    @EnvironmentObject private var settings: AppSettings
+    @State private var showDetail = false
+    @State private var selectedMinute: Int? = 0
 
     private var series: [Double] {
         Array((minutely?.precipitation2H ?? []).prefix(120))
@@ -32,9 +37,30 @@ struct MinutelyCard: View {
         }
     }
 
+    private var chartLabels: [ChartLabel] {
+        minutelyLabels(count: series.count)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(title: "未来 2 小时降水", systemImage: "cloud.rain")
+            HStack {
+                SectionTitle(title: "未来 2 小时降水", systemImage: "cloud.rain")
+                Spacer()
+                Button {
+                    showDetail = true
+                } label: {
+                    HStack(spacing: 3) {
+                        Text("详情")
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.semibold))
+                    }
+                    .font(.caption.weight(.semibold))
+                    .padding(.vertical, 4)
+                    .padding(.leading, 6)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityLabel("查看分钟级降水详情")
+            }
 
             if let summaryText {
                 Text(summaryText)
@@ -42,22 +68,34 @@ struct MinutelyCard: View {
                     .foregroundStyle(.primary)
             }
 
-            if hasRain {
-                MinutelyChart(values: series, tint: CYTheme.accent)
-                    .frame(height: 92)
+            if hasRain && series.count > 1 {
                 HStack {
-                    Text("现在")
-                    Spacer()
-                    Text("30 分")
-                    Spacer()
-                    Text("60 分")
-                    Spacer()
-                    Text("90 分")
-                    Spacer()
-                    Text("2 小时")
+                    if let index = selectedMinute, index >= 0, index < series.count {
+                        Text(index == 0 ? "现在" : "\(index) 分钟后")
+                            .font(.caption.weight(.semibold))
+                            .monospacedDigit()
+                        Spacer()
+                        Text(settings.precipitationIntensity(series[index]))
+                            .font(.caption.weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(CYTheme.accent)
+                    } else {
+                        Text("按住曲线左右滑动")
+                            .font(.caption2)
+                            .foregroundStyle(CYTheme.tertiaryText)
+                    }
                 }
-                .font(.caption2)
-                .foregroundStyle(CYTheme.secondaryText)
+                InteractiveLineChart(
+                    values: series,
+                    labels: chartLabels,
+                    tint: CYTheme.accent,
+                    valueFormatter: { settings.precipitationIntensity($0) },
+                    showsBubble: true,
+                    leadingInset: 46,
+                    bubbleTitle: { index in index == 0 ? "现在" : "\(index) 分钟后" },
+                    selectedIndex: $selectedMinute
+                )
+                .frame(height: 190)
             } else {
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark.circle.fill")
@@ -92,76 +130,166 @@ struct MinutelyCard: View {
             }
         }
         .cyCard()
+        .sheet(isPresented: $showDetail) {
+            MinutelyDetailView(minutely: minutely, keypoint: keypoint, cityName: cityName)
+                .environmentObject(settings)
+                .presentationDragIndicator(.visible)
+        }
     }
 }
 
-struct MinutelyChart: View {
-    let values: [Double]
-    let tint: Color
+func minutelyLabels(count: Int) -> [ChartLabel] {
+    guard count > 1 else { return [] }
+    let last = count - 1
+    var candidates = [0, 30, 60, 90, last].filter { $0 >= 0 && $0 < count }
+    var seen = Set<Int>()
+    candidates = candidates.filter { seen.insert($0).inserted }
+    return candidates.map { index in
+        let text: String
+        if index == 0 {
+            text = "现在"
+        } else if index == last {
+            text = "2小时"
+        } else {
+            text = "\(index)分"
+        }
+        return ChartLabel(index: index, text: text)
+    }
+}
+
+struct MinutelyDetailView: View {
+    let minutely: CYMinutely?
+    let keypoint: String?
+    let cityName: String?
+
+    @EnvironmentObject private var settings: AppSettings
+    @Environment(\.dismiss) private var dismiss
+    @State private var selectedMinute: Int? = 0
+
+    private var series: [Double] {
+        Array((minutely?.precipitation2H ?? []).prefix(120))
+    }
+
+    private var peakIndex: Int? {
+        guard let maxValue = series.max(), maxValue > 0 else { return nil }
+        return series.firstIndex(of: maxValue)
+    }
 
     var body: some View {
-        GeometryReader { geo in
-            ZStack {
-                Path { path in
-                    path.move(to: CGPoint(x: 0, y: geo.size.height))
-                    path.addLine(to: CGPoint(x: geo.size.width, y: geo.size.height))
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 14) {
+                    if series.isEmpty {
+                        ContentUnavailableView("暂无分钟级降水数据", systemImage: "cloud.rain")
+                            .padding(.top, 60)
+                    } else {
+                        summaryCard
+                        chartCard
+                        probabilityCard
+                    }
                 }
-                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-
-                areaPath(size: geo.size)
-                    .fill(
-                        LinearGradient(
-                            colors: [tint.opacity(0.30), tint.opacity(0.02)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-
-                linePath(size: geo.size)
-                    .stroke(tint, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+            }
+            .background(CYTheme.pageBackground.ignoresSafeArea())
+            .navigationTitle(cityName.map { "\($0) · 分钟级降水" } ?? "分钟级降水")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { dismiss() }
+                }
             }
         }
-        .accessibilityElement()
-        .accessibilityLabel("未来两小时降水强度曲线")
     }
 
-    private func peak() -> Double {
-        max(values.max() ?? 0.1, 0.1)
-    }
-
-    private func point(index: Int, count: Int, size: CGSize, maxValue: Double) -> CGPoint {
-        let denominator = CGFloat(max(count - 1, 1))
-        let x = size.width * CGFloat(index) / denominator
-        let ratio = CGFloat(min(max(values[index], 0), maxValue) / maxValue)
-        let y = size.height - size.height * ratio
-        return CGPoint(x: x, y: y)
-    }
-
-    private func linePath(size: CGSize) -> Path {
-        var path = Path()
-        guard !values.isEmpty else { return path }
-        let maxValue = peak()
-        for index in values.indices {
-            let point = point(index: index, count: values.count, size: size, maxValue: maxValue)
-            if index == 0 {
-                path.move(to: point)
+    private var summaryCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "cloud.rain.fill")
+                    .foregroundStyle(CYTheme.accent)
+                Text("未来 2 小时降水")
+                    .font(.headline)
+                Spacer(minLength: 0)
+                if let peakIndex {
+                    Text("峰值 \(settings.precipitationIntensity(series[peakIndex]))")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(CYTheme.accent)
+                        .monospacedDigit()
+                }
+            }
+            if let desc = minutely?.description?.trimmingCharacters(in: .whitespacesAndNewlines), !desc.isEmpty, desc != keypoint {
+                Text(desc)
+                    .font(.subheadline.weight(.medium))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let peakIndex {
+                Text("预计在约 \(peakIndex) 分钟后达到峰值 \(settings.precipitationIntensity(series[peakIndex]))。")
+                    .font(.footnote)
+                    .foregroundStyle(CYTheme.secondaryText)
             } else {
-                path.addLine(to: point)
+                Text("未来两小时无降水。")
+                    .font(.footnote)
+                    .foregroundStyle(CYTheme.secondaryText)
             }
         }
-        return path
+        .cyCard()
     }
 
-    private func areaPath(size: CGSize) -> Path {
-        var path = Path()
-        guard !values.isEmpty else { return path }
-        let maxValue = peak()
-        path.move(to: CGPoint(x: 0, y: size.height))
-        for index in values.indices {
-            path.addLine(to: point(index: index, count: values.count, size: size, maxValue: maxValue))
+    private var chartCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionTitle(title: "分钟级降水强度", systemImage: "chart.xyaxis.line")
+            if let index = selectedMinute, index >= 0, index < series.count {
+                HStack(spacing: 6) {
+                    Text(index == 0 ? "现在" : "\(index) 分钟后")
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                    Spacer(minLength: 4)
+                    Text(settings.precipitationIntensity(series[index]))
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(CYTheme.accent)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(CYTheme.tileBackground, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            InteractiveLineChart(
+                values: series,
+                labels: minutelyLabels(count: series.count),
+                tint: CYTheme.accent,
+                valueFormatter: { settings.precipitationIntensity($0) },
+                bubbleTitle: { index in index == 0 ? "现在" : "\(index) 分钟后" },
+                selectedIndex: $selectedMinute
+            )
+            .frame(height: 260)
+            Text("按住曲线左右滑动查看任意分钟的降水强度；降水强度单位 \(settings.precipitationUnit.shortTitle)/h。")
+                .font(.caption2)
+                .foregroundStyle(CYTheme.tertiaryText)
         }
-        path.addLine(to: CGPoint(x: size.width, y: size.height))
-        path.closeSubpath()
-        return path
+        .cyCard()
+    }
+
+    @ViewBuilder
+    private var probabilityCard: some View {
+        if let probabilities = minutely?.probability, !probabilities.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                SectionTitle(title: "降水概率", systemImage: "drop.fill")
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                    ForEach(Array(probabilities.prefix(4).enumerated()), id: \.offset) { index, probability in
+                        SmallInfoCell(title: probabilityTitle(index), value: CYFormat.percent(probability))
+                    }
+                }
+            }
+            .cyCard()
+        }
+    }
+
+    private func probabilityTitle(_ index: Int) -> String {
+        switch index {
+        case 0: return "30 分钟内"
+        case 1: return "1 小时内"
+        case 2: return "1.5 小时内"
+        default: return "2 小时内"
+        }
     }
 }

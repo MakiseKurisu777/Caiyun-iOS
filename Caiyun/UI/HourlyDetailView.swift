@@ -39,9 +39,16 @@ struct HourlyDetailView: View {
     let cityName: String?
     let hourly: CYHourly?
 
-    @State private var metric: HourlyMetric = .temperature
+    @State private var metric: HourlyMetric
     @State private var range: HourlyRange = .day24
     @State private var selectedIndex: Int? = 0
+
+    init(cityName: String?, hourly: CYHourly?, initialMetric: HourlyMetric = .temperature, initialIndex: Int = 0) {
+        self.cityName = cityName
+        self.hourly = hourly
+        _metric = State(initialValue: initialMetric)
+        _selectedIndex = State(initialValue: max(initialIndex, 0))
+    }
 
     private var allPoints: [HourlyPoint] {
         hourly?.hourlyPoints ?? []
@@ -161,7 +168,7 @@ struct HourlyDetailView: View {
                 SectionTitle(title: "\(range.title)\(metric.title)曲线", systemImage: metric.symbol)
                 Spacer()
                 if metric == .precipitation {
-                    Text("柱高 = 小时降水量 mm")
+                    Text("柱高 = 小时降水量（\(settings.precipitationUnit.shortTitle)）")
                         .font(.caption2)
                         .foregroundStyle(CYTheme.tertiaryText)
                 }
@@ -175,9 +182,13 @@ struct HourlyDetailView: View {
                 tint: tint,
                 barMode: metric.barMode,
                 valueFormatter: { metricFormatter($0) },
+                bubbleTitle: { index in
+                    guard index >= 0, index < points.count else { return "" }
+                    return points[index].detailTime
+                },
                 selectedIndex: $selectedIndex
             )
-            .frame(height: 230)
+            .frame(height: 250)
 
             summaryRow(values)
         }
@@ -227,7 +238,7 @@ struct HourlyDetailView: View {
         case .temperature:
             return point.temperature.map(settings.temperatureNumber)
         case .precipitation:
-            return point.precipitation
+            return point.precipitation.map { settings.precipitationUnit.value($0) }
         case .wind:
             return point.windSpeed.map(settings.windSpeedNumber)
         case .humidity:
@@ -263,7 +274,8 @@ struct HourlyDetailView: View {
         case .temperature:
             return "\(Int(value.rounded()))°"
         case .precipitation:
-            return String(format: "%.1f mm", value)
+            let suffix = settings.precipitationUnit.shortTitle
+            return String(format: value >= 10 ? "%.0f %@" : "%.1f %@", value, suffix)
         case .wind:
             switch settings.windUnit {
             case .kmh: return "\(Int(value.rounded())) km/h"
@@ -283,8 +295,7 @@ struct HourlyDetailView: View {
         case .temperature:
             return settings.temperature(point.temperature)
         case .precipitation:
-            guard let value = point.precipitation else { return "--" }
-            return String(format: "%.1f mm", value)
+            return settings.precipitation(point.precipitation)
         case .wind:
             return settings.windSpeed(point.windSpeed)
         case .humidity:
@@ -295,8 +306,7 @@ struct HourlyDetailView: View {
     }
 
     private func precipitationText(_ point: HourlyPoint) -> String {
-        guard let value = point.precipitation else { return "--" }
-        return String(format: "%.1f mm", value)
+        settings.precipitation(point.precipitation)
     }
 
     private func probabilityText(_ point: HourlyPoint) -> String {

@@ -34,6 +34,11 @@ struct SettingsView: View {
                             Text(unit.title).tag(unit)
                         }
                     }
+                    Picker("降水", selection: $settings.precipitationUnit) {
+                        ForEach(PrecipitationUnit.allCases) { unit in
+                            Text(unit.title).tag(unit)
+                        }
+                    }
                 }
 
                 Section("外观") {
@@ -44,15 +49,20 @@ struct SettingsView: View {
                     }
                 }
 
-                Section("首页") {
+                Section("首页与卡片") {
                     NavigationLink {
                         HomeCustomizeView()
                     } label: {
                         LabeledContent {
-                            Text("\(settings.visibleSections.count)/\(HomeSection.allCases.count) 张卡片")
+                            Text("\(settings.visibleSections.count)/\(HomeSection.allCases.count) 张")
                         } label: {
                             Label("自定义首页模块", systemImage: "square.grid.2x2")
                         }
+                    }
+                    NavigationLink {
+                        WeatherCardCustomizeView()
+                    } label: {
+                        Label("自定义天气卡片", systemImage: "slider.horizontal.3")
                     }
                 }
 
@@ -72,6 +82,58 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+}
+
+struct WeatherCardCustomizeView: View {
+    @EnvironmentObject private var settings: AppSettings
+
+    private func hourlyBinding(_ field: HourlyCardField) -> Binding<Bool> {
+        Binding(
+            get: { settings.hourlyFields.contains(field) },
+            set: { settings.setHourlyField(field, enabled: $0) }
+        )
+    }
+
+    private func dailyBinding(_ field: DailyRowField) -> Binding<Bool> {
+        Binding(
+            get: { settings.dailyFields.contains(field) },
+            set: { settings.setDailyField(field, enabled: $0) }
+        )
+    }
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(HourlyCardField.allCases) { field in
+                    Toggle(field.title, isOn: hourlyBinding(field))
+                }
+            } header: {
+                Text("逐小时预报卡片")
+            } footer: {
+                Text("控制在逐小时卡片下方滚动列表里显示的附加指标，也可直接在卡片右上角的自定义菜单中调整。")
+            }
+
+            Section {
+                ForEach(DailyRowField.allCases) { field in
+                    Toggle(field.title, isOn: dailyBinding(field))
+                }
+            } header: {
+                Text("逐日预报卡片")
+            } footer: {
+                Text("控制在 7/15 天逐日预报每行下方摘要里显示的指标；点开每日详情始终显示完整数据。")
+            }
+
+            Section("逐小时详情") {
+                Picker("默认打开指标", selection: $settings.defaultHourlyMetric) {
+                    ForEach(HourlyMetric.allCases) { metric in
+                        Text(metric.title).tag(metric)
+                    }
+                }
+            }
+        }
+        .navigationTitle("自定义天气卡片")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

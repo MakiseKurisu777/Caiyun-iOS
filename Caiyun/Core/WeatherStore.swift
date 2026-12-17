@@ -4,9 +4,19 @@ import SwiftUI
 struct SavedCity: Codable, Identifiable, Hashable {
     var id: UUID
     var name: String
+    var address: String?
     var latitude: Double
     var longitude: Double
     var isCurrent: Bool
+
+    init(id: UUID = UUID(), name: String, address: String? = nil, latitude: Double, longitude: Double, isCurrent: Bool) {
+        self.id = id
+        self.name = name
+        self.address = address
+        self.latitude = latitude
+        self.longitude = longitude
+        self.isCurrent = isCurrent
+    }
 }
 
 @MainActor
@@ -82,6 +92,20 @@ final class WeatherStore: ObservableObject {
             self.envelope = envelope
             lastUpdated = Date()
             saveCache(envelope, for: city)
+            if (city.address ?? "").isEmpty {
+                Task { [weak self] in
+                    guard let self else { return }
+                    if let resolved = await CityResolver.reversePlace(latitude: city.latitude, longitude: city.longitude) {
+                        let detail: String
+                        if let address = resolved.address, !address.isEmpty {
+                            detail = address
+                        } else {
+                            detail = resolved.name
+                        }
+                        self.applyResolvedAddress(detail, for: city.id)
+                    }
+                }
+            }
         } catch {
             guard generation == refreshGeneration, selectedCity?.id == city.id else { return }
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
@@ -104,16 +128,28 @@ final class WeatherStore: ObservableObject {
         Task { await refresh() }
     }
 
-    func addCity(name: String, latitude: Double, longitude: Double) {
+    func addCity(name: String, address: String? = nil, latitude: Double, longitude: Double) {
         if let existing = cities.first(where: {
             !$0.isCurrent && abs($0.latitude - latitude) < 0.02 && abs($0.longitude - longitude) < 0.02
         }) {
+            if let address, !address.isEmpty, let index = cities.firstIndex(where: { $0.id == existing.id }),
+               (cities[index].address ?? "").isEmpty {
+                cities[index].address = address
+                persistCities()
+            }
             select(existing)
             return
         }
-        let city = SavedCity(id: UUID(), name: name, latitude: latitude, longitude: longitude, isCurrent: false)
+        let city = SavedCity(name: name, address: address, latitude: latitude, longitude: longitude, isCurrent: false)
         cities.append(city)
         select(city)
+    }
+
+    private func applyResolvedAddress(_ address: String, for id: UUID) {
+        guard !address.isEmpty, let index = cities.firstIndex(where: { $0.id == id }),
+              (cities[index].address ?? "").isEmpty else { return }
+        cities[index].address = address
+        persistCities()
     }
 
     func deleteCity(_ city: SavedCity) {
@@ -149,19 +185,20 @@ final class WeatherStore: ObservableObject {
         persistCities()
     }
 
-    func updateCurrentLocation(latitude: Double, longitude: Double, name: String?) async {
+    func updateCurrentLocation(latitude: Double, longitude: Double, name: String?, address: String? = nil) async {
         let resolvedName = name ?? "当前位置"
         if let index = cities.firstIndex(where: { $0.isCurrent }) {
             let old = cities[index]
             cities[index].latitude = latitude
             cities[index].longitude = longitude
             cities[index].name = resolvedName
+            cities[index].address = address
             // 位置变了，旧缓存不再可信，删除避免闪现上一次位置的天气。
             if abs(old.latitude - latitude) > 0.01 || abs(old.longitude - longitude) > 0.01 {
                 try? FileManager.default.removeItem(at: cacheURL(for: old))
             }
         } else {
-            let current = SavedCity(id: UUID(), name: resolvedName, latitude: latitude, longitude: longitude, isCurrent: true)
+            let current = SavedCity(name: resolvedName, address: address, latitude: latitude, longitude: longitude, isCurrent: true)
             cities.insert(current, at: 0)
         }
         persistCities()
