@@ -218,10 +218,10 @@ private struct QuickCityMenu: View {
             Button(action: onManage) {
                 Label("管理城市…", systemImage: "slider.horizontal.3")
             }
-        } primaryAction: {
-            onManage()
         } label: {
             Image(systemName: "list.bullet")
+        } primaryAction: {
+            onManage()
         }
     }
 
