@@ -48,12 +48,14 @@ struct HourlyDetailView: View {
     @State private var metric: HourlyMetric
     @State private var range: HourlyRange = .day24
     @State private var selectedIndex: Int? = 0
+    @State private var chartInitialIndex: Int?
 
     init(cityName: String?, hourly: CYHourly?, initialMetric: HourlyMetric = .temperature, initialIndex: Int = 0) {
         self.cityName = cityName
         self.hourly = hourly
         _metric = State(initialValue: initialMetric)
         _selectedIndex = State(initialValue: max(initialIndex, 0))
+        _chartInitialIndex = State(initialValue: max(initialIndex, 0))
     }
 
     private var allPoints: [HourlyPoint] {
@@ -77,61 +79,28 @@ struct HourlyDetailView: View {
                     ContentUnavailableView("暂无逐小时数据", systemImage: "clock.badge.exclamationmark")
                         .padding(.top, 80)
                 } else {
-                    VStack(spacing: 14) {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                ForEach(HourlyMetric.allCases) { item in
-                                    Button {
-                                        withAnimation(.easeInOut(duration: 0.18)) {
-                                            metric = item
-                                        }
-                                    } label: {
-                                        HStack(spacing: 5) {
-                                            Image(systemName: item.symbol)
-                                                .font(.caption2.weight(.semibold))
-                                            Text(item.title)
-                                                .font(.footnote.weight(.semibold))
-                                        }
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 8)
-                                        .foregroundStyle(metric == item ? Color.white : CYTheme.secondaryText)
-                                        .background(
-                                            metric == item ? CYTheme.accent : CYTheme.tileBackground,
-                                            in: Capsule()
-                                        )
-                                        .contentShape(Capsule())
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityAddTraits(metric == item ? .isSelected : [])
-                                }
-                            }
-                            .padding(.horizontal, 16)
-                        }
-                        .accessibilityLabel("数据指标")
-
-                        Picker("时间范围", selection: $range) {
-                            ForEach(HourlyRange.allCases) { item in
-                                Text(item.title).tag(item)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        .padding(.horizontal, 16)
-                        .onChange(of: range) { _, _ in
-                            selectedIndex = 0
-                        }
+                    VStack(spacing: 12) {
+                        metricSelector
+                        rangePicker
 
                         if let point = selectedPoint {
-                            readout(point)
+                            heroCard(point)
                                 .padding(.horizontal, 16)
                         }
 
                         chartCard
                             .padding(.horizontal, 16)
 
-                        Text("左右滑动曲线可查看更远时刻，按住曲线可读取对应时刻的详细数据。")
+                        if let point = selectedPoint {
+                            hourDetailCards(point)
+                                .padding(.horizontal, 16)
+                        }
+
+                        Text("左右滑动曲线会自动选中视口中心的时刻，也可直接点按数据点；读数与曲线保持同步。")
                             .font(.caption2)
                             .foregroundStyle(CYTheme.tertiaryText)
-                            .padding(.horizontal, 16)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 24)
                     }
                     .padding(.vertical, 12)
                 }
@@ -144,51 +113,125 @@ struct HourlyDetailView: View {
                     Button("完成") { dismiss() }
                 }
             }
+            .onChange(of: metric) { _, _ in
+                selectedIndex = 0
+                chartInitialIndex = 0
+            }
+            .onChange(of: range) { _, _ in
+                selectedIndex = 0
+                chartInitialIndex = 0
+            }
         }
     }
 
-    // MARK: - 读数卡片
+    // MARK: - 指标与时间范围
 
-    private func readout(_ point: HourlyPoint) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                WeatherIcon(
-                    code: point.skycon,
-                    isNight: SkyconStyle.isNight(datetime: point.datetime),
-                    size: 36
-                )
+    private var metricSelector: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(HourlyMetric.allCases) { item in
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            metric = item
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: item.symbol)
+                                .font(.caption2.weight(.semibold))
+                            Text(item.title)
+                                .font(.footnote.weight(.semibold))
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .foregroundStyle(metric == item ? Color.white : CYTheme.secondaryText)
+                        .background(
+                            metric == item ? CYTheme.accent : CYTheme.tileBackground,
+                            in: Capsule()
+                        )
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(CardPressStyle(scale: 0.95))
+                    .accessibilityAddTraits(metric == item ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+        .accessibilityLabel("数据指标")
+    }
+
+    private var rangePicker: some View {
+        Picker("时间范围", selection: $range) {
+            ForEach(HourlyRange.allCases) { item in
+                Text(item.title).tag(item)
+            }
+        }
+        .pickerStyle(.segmented)
+        .padding(.horizontal, 16)
+    }
+
+    // MARK: - 选中时刻 Hero
+
+    private func heroCard(_ point: HourlyPoint) -> some View {
+        let valueColor: Color = metric == .aqi ? Color.cyHex(CYFormat.aqiColorHex(point.aqiChn)) : Color.primary
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(point.detailTime)
-                        .font(.headline)
+                        .font(.headline.weight(.semibold))
                         .monospacedDigit()
                     Text(SkyconStyle.name(point.skycon))
                         .font(.caption)
                         .foregroundStyle(CYTheme.secondaryText)
                 }
-                Spacer(minLength: 8)
-                Text(readoutValue(point))
-                    .font(.system(.title2, design: .rounded).weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(metric == .aqi ? Color.cyHex(CYFormat.aqiColorHex(point.aqiChn)) : Color.primary)
+                Spacer(minLength: 4)
+                WeatherIcon(
+                    code: point.skycon,
+                    isNight: SkyconStyle.isNight(datetime: point.datetime),
+                    size: 44
+                )
+                .accessibilityHidden(true)
             }
 
-            Divider()
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(readoutValue(point))
+                    .font(.system(size: 40, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(valueColor)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.55)
+                    .contentTransition(.numericText())
+                Text(metric.title)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(CYTheme.secondaryText)
+                Spacer(minLength: 0)
+            }
 
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                SmallInfoCell(title: "温度", value: settings.temperature(point.temperature))
-                SmallInfoCell(title: "天气", value: SkyconStyle.name(point.skycon))
-                SmallInfoCell(title: "降水", value: precipitationText(point))
-                SmallInfoCell(title: "降水概率", value: probabilityText(point))
-                SmallInfoCell(title: "风速", value: windText(point))
-                SmallInfoCell(title: "湿度", value: CYFormat.percent(point.humidity))
-                SmallInfoCell(title: "云量", value: CYFormat.percent(point.cloudrate))
-                SmallInfoCell(title: "气压", value: settings.pressure(point.pressure))
-                SmallInfoCell(title: "能见度", value: settings.visibility(point.visibility))
-                SmallInfoCell(title: "空气质量", value: aqiText(point.aqiChn))
-                SmallInfoCell(title: "PM2.5", value: point.pm25.map { String(format: "%.0f μg/m³", $0) } ?? "--")
+            HStack(spacing: 6) {
+                quickChip("温度", settings.temperature(point.temperature))
+                quickChip("降水概率", probabilityText(point))
+                quickChip("风速", settings.windSpeed(point.windSpeed))
+                quickChip("湿度", CYFormat.percent(point.humidity))
             }
         }
         .cyCard()
+    }
+
+    private func quickChip(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(title)
+                .font(.system(size: 9))
+                .foregroundStyle(CYTheme.tertiaryText)
+                .lineLimit(1)
+            Text(value)
+                .font(.caption2.weight(.semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 5)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(CYTheme.tileBackground, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     // MARK: - 图表卡片
@@ -212,17 +255,18 @@ struct HourlyDetailView: View {
                 labels: chartLabels,
                 tint: tint,
                 barMode: metric.barMode,
-                visibleCount: range.rawValue,
-                axisWidth: 46,
+                visibleCount: min(range.rawValue, 12),
+                axisWidth: 44,
                 valueFormatter: { metricFormatter($0) },
                 bubbleTitle: { index in
                     guard index >= 0, index < points.count else { return "" }
                     return points[index].detailTime
                 },
-                initialIndex: selectedIndex,
+                initialIndex: chartInitialIndex,
                 selectedIndex: $selectedIndex
             )
-            .frame(height: 250)
+            .frame(height: 240)
+            .id("\(metric.rawValue)-\(range.rawValue)")
 
             summaryRow(values)
         }
@@ -249,11 +293,79 @@ struct HourlyDetailView: View {
                 .font(.subheadline.weight(.semibold))
                 .monospacedDigit()
                 .lineLimit(1)
-                .minimumScaleFactor(0.75)
+                .minimumScaleFactor(0.7)
         }
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity)
         .background(CYTheme.tileBackground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    // MARK: - 该小时详细数据
+
+    private func hourDetailCards(_ point: HourlyPoint) -> some View {
+        let aqiTint = Color.cyHex(CYFormat.aqiColorHex(point.aqiChn))
+        return VStack(alignment: .leading, spacing: 10) {
+            SectionTitle(title: "\(point.timeLabel) 详细数据", systemImage: "list.bullet")
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                DetailMetricCard(
+                    systemImage: "umbrella.fill",
+                    title: "降水概率",
+                    value: probabilityText(point),
+                    detail: "该小时降水可能性",
+                    tint: .blue,
+                    progress: point.precipitationProbability.map { min(max($0 / 100, 0), 1) }
+                )
+                DetailMetricCard(
+                    systemImage: "drop.fill",
+                    title: "降水量",
+                    value: settings.precipitation(point.precipitation),
+                    detail: "该小时预计降水量",
+                    tint: .blue,
+                    progress: point.precipitation.map { min(max($0 / 20, 0), 1) }
+                )
+                DetailMetricCard(
+                    systemImage: "wind",
+                    title: "风速",
+                    value: settings.windSpeed(point.windSpeed),
+                    detail: windDirectionText(point),
+                    tint: Color(red: 0.20, green: 0.68, blue: 0.66),
+                    progress: point.windSpeed.map { min(max($0 / 60, 0), 1) }
+                )
+                DetailMetricCard(
+                    systemImage: "humidity.fill",
+                    title: "湿度",
+                    value: CYFormat.percent(point.humidity),
+                    detail: "相对湿度",
+                    tint: .cyan,
+                    progress: point.humidity.map { min(max($0 / 100, 0), 1) }
+                )
+                DetailMetricCard(
+                    systemImage: "gauge.with.dots.needle.33percent",
+                    title: "气压",
+                    value: settings.pressure(point.pressure),
+                    detail: "海平面气压",
+                    tint: .indigo
+                )
+                DetailMetricCard(
+                    systemImage: "aqi.medium",
+                    title: "空气质量",
+                    value: aqiText(point.aqiChn),
+                    detail: "中国标准 AQI",
+                    tint: aqiTint,
+                    progress: point.aqiChn.map { min(max($0 / 300, 0), 1) }
+                )
+            }
+
+            Divider().opacity(0.5)
+
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                MetricTile(systemImage: "eye.fill", title: "能见度", value: settings.visibility(point.visibility))
+                MetricTile(systemImage: "cloud.fill", title: "云量", value: CYFormat.percent(point.cloudrate))
+                MetricTile(systemImage: "aqi.medium", title: "PM2.5", value: point.pm25.map { "\(Int($0.rounded())) μg/m³" } ?? "--")
+                MetricTile(systemImage: "sun.max.fill", title: "天气现象", value: SkyconStyle.name(point.skycon))
+            }
+        }
+        .cyCard()
     }
 
     // MARK: - 数据转换
@@ -374,20 +486,14 @@ struct HourlyDetailView: View {
         }
     }
 
-    private func precipitationText(_ point: HourlyPoint) -> String {
-        settings.precipitation(point.precipitation)
-    }
-
     private func probabilityText(_ point: HourlyPoint) -> String {
         guard let value = point.precipitationProbability else { return "--" }
         return "\(Int(value.rounded()))%"
     }
 
-    private func windText(_ point: HourlyPoint) -> String {
+    private func windDirectionText(_ point: HourlyPoint) -> String {
         let direction = CYFormat.windDirection(point.windDirection)
-        let speed = settings.windSpeed(point.windSpeed)
-        if direction.isEmpty { return speed }
-        return "\(direction) \(speed)"
+        return direction.isEmpty ? "风向" : direction
     }
 
     private func aqiText(_ value: Double?) -> String {

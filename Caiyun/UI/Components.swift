@@ -7,35 +7,148 @@ struct MetricTile: View {
     var detail: String? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 4) {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 3) {
                 Image(systemName: systemImage)
-                    .font(.caption.weight(.semibold))
+                    .font(.system(size: 9.5, weight: .semibold))
                 Text(title)
-                    .font(.caption)
+                    .font(.system(size: 10.5, weight: .medium))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
             .foregroundStyle(CYTheme.secondaryText)
+
+            Text(value)
+                .font(.system(size: 17, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+
+            if let detail, !detail.isEmpty {
+                Text(detail)
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(CYTheme.secondaryText)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .frame(maxWidth: .infinity, minHeight: 58, maxHeight: 58, alignment: .topLeading)
+        .background(CYTheme.tileBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(title) \(value) \(detail ?? "")")
+    }
+}
+
+/// 详情页使用的视觉指标卡：图标徽章 + 主数值 + 可选进度条/副标题，避免表格化的纯文字堆叠。
+struct DetailMetricCard: View {
+    let systemImage: String
+    let title: String
+    let value: String
+    var detail: String? = nil
+    var tint: Color = CYTheme.accent
+    var progress: Double? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                IconBadge(systemImage: systemImage, tint: tint, size: 24)
+                Text(title)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(CYTheme.secondaryText)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
 
             Text(value)
                 .font(.system(.title3, design: .rounded).weight(.semibold))
                 .monospacedDigit()
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(0.68)
+
+            if let progress {
+                ValueBar(value: progress, tint: tint)
+            } else {
+                Color.clear.frame(height: 5)
+            }
 
             if let detail, !detail.isEmpty {
                 Text(detail)
                     .font(.caption2)
                     .foregroundStyle(CYTheme.secondaryText)
-                    .lineLimit(1)
+                    .lineLimit(2, reservesSpace: true)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Color.clear.frame(height: 26)
             }
         }
         .padding(12)
-        // 固定最小高度，保证同一行里带副标题与不带副标题的指标砖等高。
-        .frame(maxWidth: .infinity, minHeight: 86, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 122, alignment: .topLeading)
         .background(CYTheme.tileBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(title) \(value) \(detail ?? "")")
+    }
+}
+
+struct IconBadge: View {
+    let systemImage: String
+    var tint: Color = CYTheme.accent
+    var size: CGFloat = 26
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(.system(size: size * 0.45, weight: .semibold))
+            .foregroundStyle(tint)
+            .frame(width: size, height: size)
+            .background(tint.opacity(0.14), in: Circle())
+            .accessibilityHidden(true)
+    }
+}
+
+struct ValueBar: View {
+    let value: Double
+    var tint: Color = CYTheme.accent
+
+    var body: some View {
+        GeometryReader { geo in
+            let clamped = min(max(value.isFinite ? value : 0, 0), 1)
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.primary.opacity(0.08))
+                Capsule()
+                    .fill(tint)
+                    .frame(width: max(geo.size.width * CGFloat(clamped), clamped > 0 ? 4 : 0))
+            }
+        }
+        .frame(height: 5)
+        .accessibilityHidden(true)
+    }
+}
+
+/// 风向罗盘：箭头指向风的去向，中心标注方位。
+struct WindCompassView: View {
+    let direction: Double?
+    var size: CGFloat = 44
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .stroke(Color.primary.opacity(0.10), lineWidth: 1)
+            Circle()
+                .fill(CYTheme.accent.opacity(0.10))
+                .frame(width: size * 0.62, height: size * 0.62)
+            Image(systemName: "location.north.fill")
+                .font(.system(size: size * 0.34, weight: .semibold))
+                .foregroundStyle(CYTheme.accent)
+                .rotationEffect(.degrees((direction ?? 0) + 180))
+            Text("N")
+                .font(.system(size: max(size * 0.17, 7), weight: .bold))
+                .foregroundStyle(CYTheme.tertiaryText)
+                .offset(y: -size * 0.39)
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 }
 

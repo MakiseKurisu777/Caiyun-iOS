@@ -63,7 +63,7 @@ struct MinutelyCard: View {
                     values: series,
                     labels: chartLabels,
                     tint: CYTheme.accent,
-                    visibleCount: series.count,
+                    visibleCount: min(series.count, 25),
                     axisWidth: 46,
                     valueFormatter: { settings.precipitationIntensity($0) },
                     showsBubble: true,
@@ -241,14 +241,14 @@ struct MinutelyDetailView: View {
                 values: series,
                 labels: minutelyLabels(count: series.count),
                 tint: CYTheme.accent,
-                visibleCount: series.count,
+                visibleCount: min(series.count, 25),
                 axisWidth: 46,
                 valueFormatter: { settings.precipitationIntensity($0) },
                 bubbleTitle: { index in index == 0 ? "现在" : "\(index) 分钟后" },
                 selectedIndex: $selectedMinute
             )
             .frame(height: 250)
-            Text("按住曲线左右滑动查看任意分钟的降水强度；降水强度单位 \(settings.precipitationUnit.shortTitle)/h。")
+            Text("左右滑动曲线选择时刻，或直接点按曲线查看任意分钟的降水强度；降水强度单位 \(settings.precipitationUnit.shortTitle)/h。")
                 .font(.caption2)
                 .foregroundStyle(CYTheme.tertiaryText)
         }

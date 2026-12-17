@@ -11,7 +11,7 @@ struct AlertsCard: View {
 
     /// 多条预警时一次只展示一条并自动轮播；用户手动翻页后暂停一段时间。
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 2) {
             TabView(selection: $page) {
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                     alertBubble(item)
@@ -19,7 +19,7 @@ struct AlertsCard: View {
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
-            .frame(height: 114)
+            .frame(height: 96)
             .simultaneousGesture(
                 DragGesture(minimumDistance: 8)
                     .onChanged { _ in
@@ -62,9 +62,9 @@ struct AlertsCard: View {
                 } label: {
                     Capsule()
                         .fill(index == page ? tintColor(items[index]) : Color.primary.opacity(0.18))
-                        .frame(width: index == page ? 16 : 6, height: 6)
-                        .padding(.vertical, 9)
-                        .padding(.horizontal, 5)
+                        .frame(width: index == page ? 16 : 6, height: 5)
+                        .padding(.vertical, 3)
+                        .padding(.horizontal, 6)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -86,9 +86,10 @@ struct AlertsCard: View {
         return Button {
             selectedAlert = item
         } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
                     Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.footnote)
                         .foregroundStyle(tint)
                     Text(item.displayTitle)
                         .font(.subheadline.weight(.semibold))
@@ -128,11 +129,12 @@ struct AlertsCard: View {
                 .font(.caption2)
                 .foregroundStyle(CYTheme.tertiaryText)
             }
-            .padding(14)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .strokeBorder(tint.opacity(0.28), lineWidth: 1)
             )
             .contentShape(Rectangle())

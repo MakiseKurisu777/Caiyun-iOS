@@ -110,7 +110,7 @@ struct AirQualityCard: View {
                     values: values,
                     labels: labels,
                     tint: levelColor,
-                    visibleCount: hourlyItems.count,
+                    visibleCount: min(hourlyItems.count, 12),
                     axisWidth: 34,
                     valueFormatter: { "\(Int($0.rounded()))" },
                     showsBubble: true,

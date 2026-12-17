@@ -219,6 +219,14 @@ enum HourlyCardField: String, CaseIterable, Identifiable {
     }
 }
 
+enum CardDetailStyle: String, CaseIterable, Identifiable {
+    case compact, detailed
+
+    var id: String { rawValue }
+    var title: String { self == .compact ? "简洁" : "详细" }
+    var iconName: String { self == .compact ? "rectangle.compress.vertical" : "rectangle.expand.vertical" }
+}
+
 enum DailyRowField: String, CaseIterable, Identifiable {
     case humidity, wind, aqi, sun
 
@@ -238,6 +246,9 @@ enum DailyRowField: String, CaseIterable, Identifiable {
 @MainActor
 final class AppSettings: ObservableObject {
     static let defaultOrder: [HomeSection] = [.minutely, .hourly, .trend, .daily, .sun, .aqi, .life]
+    /// 默认实况指标：体感温度已在顶部主信息中展示，这里不再重复；降水强度替代为默认项。
+    static let defaultRealtimeMetrics: Set<RealtimeMetric> = [.humidity, .wind, .pressure, .visibility, .uv, .precipitation]
+    private static let legacyRealtimeMetrics: Set<RealtimeMetric> = [.feelsLike, .humidity, .wind, .pressure, .visibility, .uv]
 
     private let defaults = UserDefaults.standard
     private enum Key {
@@ -253,6 +264,9 @@ final class AppSettings: ObservableObject {
         static let dailyFields = "caiyun.settings.dailyFields.v1"
         static let defaultHourlyMetric = "caiyun.settings.defaultHourlyMetric.v1"
         static let realtimeMetrics = "caiyun.settings.realtimeMetrics.v1"
+        static let realtimeMetricsVersion = "caiyun.settings.realtimeMetricsVersion.v1"
+        static let hourlyChart = "caiyun.settings.hourlyChart.v1"
+        static let sunCardStyle = "caiyun.settings.sunCardStyle.v1"
     }
 
     @Published var temperatureUnit: TemperatureUnit {
@@ -285,6 +299,12 @@ final class AppSettings: ObservableObject {
     @Published var visibleRealtimeMetrics: Set<RealtimeMetric> {
         didSet { defaults.set(visibleRealtimeMetrics.map(\.rawValue), forKey: Key.realtimeMetrics) }
     }
+    @Published var hourlyChartEnabled: Bool {
+        didSet { defaults.set(hourlyChartEnabled, forKey: Key.hourlyChart) }
+    }
+    @Published var sunCardStyle: CardDetailStyle {
+        didSet { defaults.set(sunCardStyle.rawValue, forKey: Key.sunCardStyle) }
+    }
     @Published var sectionOrder: [HomeSection] {
         didSet { saveSections() }
     }
@@ -316,10 +336,23 @@ final class AppSettings: ObservableObject {
         }
         defaultHourlyMetric = HourlyMetric(rawValue: d.string(forKey: Key.defaultHourlyMetric) ?? "") ?? .temperature
         if let raw = d.stringArray(forKey: Key.realtimeMetrics) {
-            visibleRealtimeMetrics = Set(raw.compactMap(RealtimeMetric.init(rawValue:)))
+            var decoded = Set(raw.compactMap(RealtimeMetric.init(rawValue:)))
+            // 旧版默认值把“体感”在顶部主信息和指标格里重复展示，升级时仅对仍在使用旧默认值的用户做一次平滑迁移。
+            if d.integer(forKey: Key.realtimeMetricsVersion) < 1, decoded == Self.legacyRealtimeMetrics {
+                decoded = Self.defaultRealtimeMetrics
+                d.set(1, forKey: Key.realtimeMetricsVersion)
+            }
+            visibleRealtimeMetrics = decoded
         } else {
-            visibleRealtimeMetrics = [.feelsLike, .humidity, .wind, .pressure, .visibility, .uv]
+            visibleRealtimeMetrics = Self.defaultRealtimeMetrics
+            d.set(1, forKey: Key.realtimeMetricsVersion)
         }
+        if d.object(forKey: Key.hourlyChart) == nil {
+            hourlyChartEnabled = true
+        } else {
+            hourlyChartEnabled = d.bool(forKey: Key.hourlyChart)
+        }
+        sunCardStyle = CardDetailStyle(rawValue: d.string(forKey: Key.sunCardStyle) ?? "") ?? .compact
 
         if let orderRaw = d.stringArray(forKey: Key.sectionOrder) {
             let decoded = orderRaw.compactMap(HomeSection.init(rawValue:))
@@ -376,6 +409,15 @@ final class AppSettings: ObservableObject {
         } else {
             visibleRealtimeMetrics.remove(metric)
         }
+    }
+
+    func resetWeatherCardPreferences() {
+        hourlyFields = [.precipitationProbability]
+        dailyFields = [.humidity, .wind]
+        visibleRealtimeMetrics = Self.defaultRealtimeMetrics
+        defaultHourlyMetric = .temperature
+        hourlyChartEnabled = true
+        sunCardStyle = .compact
     }
 
     // MARK: 格式化

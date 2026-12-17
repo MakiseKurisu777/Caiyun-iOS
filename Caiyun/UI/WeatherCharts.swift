@@ -90,8 +90,10 @@ enum ChartMath {
     }
 }
 
-/// 可横向滑动的趋势曲线：曲线与横轴随手指平移，按住时选中点与气泡跟随手指。
-/// 纵轴刻度固定在左侧；`visibleCount` 决定视口内能看到多少个数据点。
+/// 原生横向滚动的趋势曲线：
+/// 使用系统 ScrollView 的惯性、减速与方向锁定，不再叠加 DragGesture，
+/// 因此不会抢走页面上下滚动，也不会出现“手指越拖越快/越慢”的割裂感。
+/// 滚动时选中点自动跟随视口中心；内容不足一屏时点按图表即可选取对应数据点。
 struct ScrollableTrendChart: View {
     let values: [Double]
     var secondaryValues: [Double]? = nil
@@ -101,6 +103,8 @@ struct ScrollableTrendChart: View {
     var barMode: Bool = false
     var visibleCount: Int = 24
     var axisWidth: CGFloat = 34
+    /// 自定义每个数据点的横向间距；不传则按 visibleCount 自动铺满一屏。
+    var pointSpacing: CGFloat? = nil
     var valueFormatter: (Double) -> String
     var showsBubble: Bool = true
     var bubbleTitle: ((Int) -> String)? = nil
@@ -109,9 +113,7 @@ struct ScrollableTrendChart: View {
     @Binding var selectedIndex: Int?
 
     @State private var scrollX: CGFloat = 0
-    @State private var isScrubbing = false
-
-    private static let viewport = "caiyun.chart.viewport"
+    @State private var isUserScrolling = false
 
     private struct ChartLayout {
         let size: CGSize
@@ -147,7 +149,12 @@ struct ScrollableTrendChart: View {
         let bottom: CGFloat = 22
         let pad: CGFloat = 10
         let visibleWidth = max(size.width - axisWidth, 1)
-        let spacing = max((visibleWidth - 2 * pad) / CGFloat(max(visibleCount - 1, 1)), 1)
+        let spacing: CGFloat
+        if let pointSpacing, pointSpacing > 0 {
+            spacing = pointSpacing
+        } else {
+            spacing = max((visibleWidth - 2 * pad) / CGFloat(max(visibleCount - 1, 1)), 1)
+        }
         let contentWidth = max(visibleWidth, 2 * pad + CGFloat(max(values.count - 1, 0)) * spacing)
 
         let axisInfo: (lower: Double, upper: Double, ticks: [Double])
@@ -190,32 +197,23 @@ struct ScrollableTrendChart: View {
                         geometry.contentOffset.x
                     } action: { _, newValue in
                         scrollX = newValue
+                        if isUserScrolling {
+                            updateSelection(scrollX: newValue, layout: layout)
+                        }
                     }
-                    .simultaneousGesture(
-                        DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.viewport))
-                            .onChanged { gesture in
-                                guard !values.isEmpty else { return }
-                                isScrubbing = true
-                                let contentX = gesture.location.x - layout.axisWidth + max(scrollX, 0) - layout.pad
-                                let raw = Int((contentX / layout.spacing).rounded())
-                                let clamped = min(max(raw, 0), max(values.count - 1, 0))
-                                if clamped != selectedIndex {
-                                    selectedIndex = clamped
-                                }
+                    .onScrollPhaseChange { oldPhase, newPhase in
+                        if newPhase == .idle {
+                            if isUserScrolling {
+                                updateSelection(scrollX: scrollX, layout: layout)
                             }
-                            .onEnded { _ in
-                                isScrubbing = false
-                            }
-                    )
-                    .onChange(of: selectedIndex) { _, newValue in
-                        guard !isScrubbing, let newValue, newValue >= 0, newValue < values.count else { return }
-                        withAnimation(.easeInOut(duration: 0.25)) {
-                            proxy.scrollTo(newValue, anchor: .center)
+                            isUserScrolling = false
+                        } else if oldPhase == .idle {
+                            isUserScrolling = true
                         }
                     }
                     .task {
                         guard let initialIndex, initialIndex > 0, initialIndex < values.count else { return }
-                        try? await Task.sleep(for: .milliseconds(200))
+                        try? await Task.sleep(nanoseconds: 180_000_000)
                         proxy.scrollTo(initialIndex, anchor: .center)
                     }
                 }
@@ -225,12 +223,55 @@ struct ScrollableTrendChart: View {
                 selectionOverlay(layout)
             }
             .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
-            .coordinateSpace(.named(Self.viewport))
+            .contentShape(Rectangle())
+            .simultaneousGesture(
+                SpatialTapGesture()
+                    .onEnded { value in
+                        guard !values.isEmpty, value.location.x >= layout.axisWidth else { return }
+                        let contentX = value.location.x - layout.axisWidth + max(scrollX, 0) - layout.pad
+                        let raw = Int((contentX / max(layout.spacing, 1)).rounded())
+                        let clamped = min(max(raw, 0), values.count - 1)
+                        if selectedIndex != clamped {
+                            selectedIndex = clamped
+                        }
+                    }
+            )
+        }
+        .onChange(of: values.count) { _, count in
+            guard count > 0 else {
+                selectedIndex = nil
+                return
+            }
+            if let index = selectedIndex, index >= count {
+                selectedIndex = count - 1
+            }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(hasSecondary ? "最高最低温度趋势曲线" : "可滑动趋势曲线")
-        .accessibilityHint("左右滑动曲线，按住可查看每个数据点")
-        .accessibilityValue(selectedAccessibilityValue)
+        .accessibilityLabel(Text(hasSecondary ? "最高最低温度趋势曲线" : "可滑动趋势曲线"))
+        .accessibilityHint("左右滑动查看曲线，点按数据点查看详情")
+        .accessibilityValue(Text(selectedAccessibilityValue))
+        .accessibilityAdjustableAction { direction in
+            guard !values.isEmpty else { return }
+            let current = selectedIndex ?? 0
+            switch direction {
+            case .increment:
+                selectedIndex = min(current + 1, values.count - 1)
+            case .decrement:
+                selectedIndex = max(current - 1, 0)
+            @unknown default:
+                break
+            }
+        }
+    }
+
+    private func updateSelection(scrollX: CGFloat, layout: ChartLayout) {
+        guard !values.isEmpty else { return }
+        let contentCenter = max(scrollX, 0) + layout.visibleWidth / 2 - layout.pad
+        let raw = Int((contentCenter / max(layout.spacing, 1)).rounded())
+        let clamped = min(max(raw, 0), values.count - 1)
+        if selectedIndex != clamped {
+            selectedIndex = clamped
+        }
     }
 
     // MARK: - 可滚动的曲线内容
@@ -342,8 +383,8 @@ struct ScrollableTrendChart: View {
                     if barMode {
                         Circle()
                             .fill(tint)
-                            .frame(width: 5, height: 5)
-                            .position(x: screenX, y: layout.baseline - 2)
+                            .frame(width: 6, height: 6)
+                            .position(x: screenX, y: layout.y(values[selectedIndex]))
                     } else {
                         Circle()
                             .fill(CYTheme.cardBackground)

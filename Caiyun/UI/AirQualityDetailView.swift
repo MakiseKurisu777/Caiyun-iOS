@@ -167,7 +167,7 @@ struct AirQualityDetailView: View {
                     values: values,
                     labels: labels,
                     tint: tint,
-                    visibleCount: points.count,
+                    visibleCount: min(points.count, 12),
                     axisWidth: 58,
                     valueFormatter: { formatValue($0) },
                     showsBubble: true,

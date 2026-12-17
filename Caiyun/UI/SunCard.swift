@@ -58,6 +58,7 @@ enum SunMath {
 struct SunCard: View {
     let daily: CYDaily?
     var cityName: String? = nil
+    @EnvironmentObject private var settings: AppSettings
     @State private var showDetail = false
 
     private var days: [SunDay] { SunMath.days(from: daily) }
@@ -72,10 +73,28 @@ struct SunCard: View {
 
     var body: some View {
         if let today {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 2) {
                     SectionTitle(title: "日出日落", systemImage: "sunrise")
                     Spacer()
+                    Menu {
+                        ForEach(CardDetailStyle.allCases, id: \.self) { style in
+                            Button {
+                                withAnimation(.snappy(duration: 0.25)) {
+                                    settings.sunCardStyle = style
+                                }
+                            } label: {
+                                Label(style.title, systemImage: settings.sunCardStyle == style ? "checkmark" : style.iconName)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(CYTheme.accent)
+                            .frame(width: 34, height: 34)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("切换日出日落卡片样式")
                     CardHeaderButton(title: "详情") {
                         showDetail = true
                     }
@@ -150,7 +169,7 @@ struct SunCard: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
-                if days.count > 1 {
+                if settings.sunCardStyle == .detailed, days.count > 1 {
                     Divider()
                         .opacity(0.5)
                     HStack(spacing: 8) {
@@ -181,7 +200,7 @@ struct SunCard: View {
                     }
                 }
             }
-            .cyCard()
+            .cyCard(padding: 14)
             .sheet(isPresented: $showDetail) {
                 SunDetailView(days: days, cityName: cityName)
                     .presentationDragIndicator(.visible)
