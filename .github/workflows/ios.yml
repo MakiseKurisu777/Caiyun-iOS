@@ -80,18 +80,6 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
-      - name: Build simulator app and capture UI screenshots
-        timeout-minutes: 16
-        run: bash Scripts/capture-ui.sh
-
-      - name: Upload UI screenshots
-        uses: actions/upload-artifact@v4
-        with:
-          name: Caiyun-ui-snapshots
-          path: Build/shots
-          if-no-files-found: error
-          retention-days: 14
-
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:

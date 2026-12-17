@@ -24,7 +24,7 @@
 
 ## 构建
 
-GitHub Actions 在 `xcode-27` runner 上使用 Xcode 27.2 执行 `Scripts/build-ipa.sh`，产出 `Caiyun-<version>-build<n>-unsigned.ipa` 并发布到 Release；同时用 iOS 27.2 模拟器截图检查 UI。
+GitHub Actions 在 `xcode-27` runner 上使用 Xcode 27.2 执行 `Scripts/build-ipa.sh`，产出 `Caiyun-<version>-build<n>-unsigned.ipa` 并发布到 Release。
 
 本地手动构建（需 macOS + Xcode 16 及以上）：
 
