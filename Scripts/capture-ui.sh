@@ -9,10 +9,33 @@ SHOTS="$BUILD_DIR/shots"
 rm -rf "$SIM_DIR" "$SHOTS"
 mkdir -p "$SHOTS"
 
-echo "== Build for iOS Simulator =="
+stage() { echo "== [$(date -u +%H:%M:%S)] $* =="; }
+
+run_limited() {
+  local secs="$1"
+  shift
+  "$@" &
+  local pid=$!
+  (
+    sleep "$secs"
+    if kill -0 "$pid" 2>/dev/null; then
+      echo "!! TIMEOUT ${secs}s: $*"
+      kill -TERM "$pid" 2>/dev/null || true
+      sleep 2
+      kill -KILL "$pid" 2>/dev/null || true
+    fi
+  ) &
+  local watch=$!
+  local rc=0
+  wait "$pid" || rc=$?
+  kill "$watch" 2>/dev/null || true
+  return $rc
+}
+
+stage "Build for iOS Simulator"
 SIM_LOG="$BUILD_DIR/xcodebuild-sim.log"
 set +e
-xcodebuild \
+run_limited 300 xcodebuild \
   -project Caiyun.xcodeproj \
   -target Caiyun \
   -configuration Debug \
@@ -27,10 +50,10 @@ xcodebuild \
   build > "$SIM_LOG" 2>&1
 STATUS=$?
 set -e
-tail -n 30 "$SIM_LOG"
+tail -n 20 "$SIM_LOG"
 if [ $STATUS -ne 0 ]; then
-  echo "---- SIMULATOR COMPILE ERRORS ----"
-  grep -nE "error:|fatal error:|BUILD FAILED" "$SIM_LOG" | head -n 60 || true
+  echo "---- SIMULATOR BUILD FAILED (status=$STATUS) ----"
+  grep -nE "error:|fatal error:|BUILD FAILED|TIMEOUT" "$SIM_LOG" | head -n 60 || true
   exit $STATUS
 fi
 
@@ -40,7 +63,8 @@ if [ ! -d "$APP" ]; then
   exit 1
 fi
 
-echo "== Pick simulators =="
+stage "Pick simulators"
+xcrun simctl list runtimes
 xcrun simctl list devices available -j > "$BUILD_DIR/sim_devices.json"
 python3 - "$BUILD_DIR/sim_devices.json" > "$BUILD_DIR/sim_devices.env" <<'PY'
 import json, sys
@@ -70,24 +94,39 @@ echo "iPhone: $IPHONE_NAME ($IPHONE_UDID) $IPHONE_RUNTIME"
 echo "iPad:   $IPAD_NAME ($IPAD_UDID) $IPAD_RUNTIME"
 
 boot_device() {
-  local udid="$1"
-  xcrun simctl boot "$udid" >/dev/null 2>&1 || true
-  xcrun simctl bootstatus "$udid" -b >/dev/null
-  xcrun simctl install "$udid" "$APP"
+  local udid="$1" label="$2"
+  stage "$label boot $udid"
+  xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true
+  run_limited 90 xcrun simctl boot "$udid" >/dev/null 2>&1 || true
+  local state="" i=0
+  for i in $(seq 1 45); do
+    state="$(xcrun simctl list devices -j | python3 -c 'import json,sys; udid=sys.argv[1]; d=json.load(sys.stdin); print(next((x.get("state","") for rt in d.get("devices",{}).values() for x in rt if x.get("udid")==udid), ""))' "$udid")"
+    if [ "$state" = "Booted" ]; then break; fi
+    sleep 2
+  done
+  stage "$label state=$state (loop=$i)"
+  if [ "$state" != "Booted" ]; then
+    xcrun simctl list devices
+    echo "$label failed to boot"
+    exit 1
+  fi
+  run_limited 120 xcrun simctl install "$udid" "$APP"
+  stage "$label installed app"
 }
 
 shoot() {
   local udid="$1" name="$2" wait_s="$3"
   shift 3
+  stage "shoot $name $*"
   xcrun simctl terminate "$udid" local.caiyun.ios >/dev/null 2>&1 || true
-  xcrun simctl launch "$udid" local.caiyun.ios "$@" >/dev/null
+  run_limited 30 xcrun simctl launch "$udid" local.caiyun.ios "$@" >/dev/null
   sleep "$wait_s"
-  xcrun simctl io "$udid" screenshot "$SHOTS/$name.png" >/dev/null
+  run_limited 30 xcrun simctl io "$udid" screenshot "$SHOTS/$name.png" >/dev/null
   echo "Captured $name.png ($(stat -f%z "$SHOTS/$name.png") bytes)"
 }
 
-echo "== iPhone screenshots =="
-boot_device "$IPHONE_UDID"
+stage "iPhone screenshots"
+boot_device "$IPHONE_UDID" "iPhone"
 xcrun simctl ui "$IPHONE_UDID" appearance light >/dev/null 2>&1 || true
 shoot "$IPHONE_UDID" "iphone-light-top" 8
 shoot "$IPHONE_UDID" "iphone-light-daily" 4 -ui-section daily
@@ -101,8 +140,8 @@ shoot "$IPHONE_UDID" "iphone-light-cities" 4 -ui-open-cities
 shoot "$IPHONE_UDID" "iphone-light-search" 7 -ui-open-cities -ui-search-query 大雁塔
 xcrun simctl shutdown "$IPHONE_UDID" >/dev/null 2>&1 || true
 
-echo "== iPad screenshots =="
-boot_device "$IPAD_UDID"
+stage "iPad screenshots"
+boot_device "$IPAD_UDID" "iPad"
 xcrun simctl ui "$IPAD_UDID" appearance light >/dev/null 2>&1 || true
 shoot "$IPAD_UDID" "ipad-light-top" 8
 xcrun simctl ui "$IPAD_UDID" appearance dark >/dev/null 2>&1 || true
@@ -110,7 +149,7 @@ shoot "$IPAD_UDID" "ipad-dark-top" 4
 xcrun simctl shutdown "$IPAD_UDID" >/dev/null 2>&1 || true
 
 COUNT="$(ls -1 "$SHOTS"/*.png | wc -l | tr -d ' ')"
-echo "Total screenshots: $COUNT"
+stage "Total screenshots: $COUNT"
 ls -lh "$SHOTS"
 if [ "$COUNT" -lt 9 ]; then
   echo "截图数量不足"
