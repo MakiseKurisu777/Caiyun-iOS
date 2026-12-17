@@ -23,6 +23,8 @@ final class WeatherStore: ObservableObject {
     private let selectedKey = "caiyun.selected.v1"
     private let cacheDirectory: URL
     private let client = CaiyunClient.shared
+    private var refreshGeneration = 0
+    private var didBootstrap = false
 
     var selectedCity: SavedCity? {
         if let id = selectedCityID, let hit = cities.first(where: { $0.id == id }) {
@@ -60,27 +62,36 @@ final class WeatherStore: ObservableObject {
     }
 
     func bootstrap() async {
+        guard !didBootstrap else { return }
+        didBootstrap = true
         loadCacheForSelected()
         await refresh()
     }
 
+    /// 每次刷新分配一个代号，切城市或重新刷新后旧请求的结果会被丢弃，避免串城市/旧数据覆盖新数据。
     func refresh() async {
         guard let city = selectedCity else { return }
-        guard !isLoading else { return }
+        refreshGeneration += 1
+        let generation = refreshGeneration
         isLoading = true
         errorMessage = nil
+
         do {
-            let payload = try await client.fetchWeather(latitude: city.latitude, longitude: city.longitude)
-            envelope = payload.envelope
+            let envelope = try await client.fetchWeather(latitude: city.latitude, longitude: city.longitude)
+            guard generation == refreshGeneration, selectedCity?.id == city.id else { return }
+            self.envelope = envelope
             lastUpdated = Date()
-            try? payload.raw.write(to: cacheURL(for: city), options: .atomic)
+            saveCache(envelope, for: city)
         } catch {
+            guard generation == refreshGeneration, selectedCity?.id == city.id else { return }
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             if envelope == nil {
                 loadCacheForSelected()
             }
         }
-        isLoading = false
+        if generation == refreshGeneration {
+            isLoading = false
+        }
     }
 
     func select(_ city: SavedCity) {
@@ -109,11 +120,11 @@ final class WeatherStore: ObservableObject {
         guard !city.isCurrent, cities.count > 1 else { return }
         cities.removeAll { $0.id == city.id }
         if selectedCityID == city.id {
-            selectedCityID = cities.first?.id
-            persistCities()
-            envelope = nil
-            loadCacheForSelected()
-            Task { await refresh() }
+            if let first = cities.first {
+                select(first)
+            } else {
+                persistCities()
+            }
         } else {
             persistCities()
         }
@@ -122,9 +133,14 @@ final class WeatherStore: ObservableObject {
     func updateCurrentLocation(latitude: Double, longitude: Double, name: String?) async {
         let resolvedName = name ?? "当前位置"
         if let index = cities.firstIndex(where: { $0.isCurrent }) {
+            let old = cities[index]
             cities[index].latitude = latitude
             cities[index].longitude = longitude
             cities[index].name = resolvedName
+            // 位置变了，旧缓存不再可信，删除避免闪现上一次位置的天气。
+            if abs(old.latitude - latitude) > 0.01 || abs(old.longitude - longitude) > 0.01 {
+                try? FileManager.default.removeItem(at: cacheURL(for: old))
+            }
         } else {
             let current = SavedCity(id: UUID(), name: resolvedName, latitude: latitude, longitude: longitude, isCurrent: true)
             cities.insert(current, at: 0)
@@ -136,7 +152,6 @@ final class WeatherStore: ObservableObject {
             envelope = nil
             lastUpdated = nil
             errorMessage = nil
-            loadCacheForSelected()
             await refresh()
         }
     }
@@ -152,11 +167,17 @@ final class WeatherStore: ObservableObject {
         cacheDirectory.appendingPathComponent("weather-\(city.id.uuidString).json")
     }
 
+    private func saveCache(_ envelope: CYEnvelope, for city: SavedCity) {
+        guard let data = try? JSONEncoder().encode(envelope) else { return }
+        try? data.write(to: cacheURL(for: city), options: .atomic)
+    }
+
     private func loadCacheForSelected() {
         guard let city = selectedCity else { return }
         let url = cacheURL(for: city)
         if let data = try? Data(contentsOf: url),
-           let cached = try? JSONDecoder().decode(CYEnvelope.self, from: data) {
+           let cached = try? JSONDecoder().decode(CYEnvelope.self, from: data),
+           cached.result != nil {
             envelope = cached
             let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
             lastUpdated = attrs?[.modificationDate] as? Date

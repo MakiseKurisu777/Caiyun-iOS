@@ -57,6 +57,14 @@ struct CitySearchView: View {
             .onDisappear {
                 searchTask?.cancel()
             }
+            .task {
+                #if DEBUG
+                if let preset = DebugLaunch.searchQuery, query.isEmpty {
+                    query = preset
+                    scheduleSearch(preset)
+                }
+                #endif
+            }
         }
     }
 
@@ -73,6 +81,8 @@ struct CitySearchView: View {
             searching = false
             return
         }
+        searching = false
+        suggestions = []
         searchTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 300_000_000)
             if Task.isCancelled { return }

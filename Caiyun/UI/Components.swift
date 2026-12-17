@@ -126,7 +126,7 @@ struct FooterBlock: View {
     let updated: Date?
 
     var body: some View {
-        Text("数据来源：彩云天气 v2.5 · 更新于 \(CYFormat.clock(updated))")
+        Text("数据来源：彩云天气 · 更新于 \(CYFormat.clock(updated))")
             .font(.caption2)
             .foregroundStyle(CYTheme.tertiaryText)
             .frame(maxWidth: .infinity)

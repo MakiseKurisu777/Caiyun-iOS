@@ -15,27 +15,49 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
-    timeout-minutes: 25
+    runs-on: xcode-27
+    timeout-minutes: 35
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Select newest Xcode
+      - name: Read version
+        id: version
+        run: |
+          V="$(grep -E '^MARKETING_VERSION' BuildSettings.xcconfig | sed -E 's/^[^=]*=[[:space:]]*//' | tr -d '\r')"
+          B="$(grep -E '^CURRENT_PROJECT_VERSION' BuildSettings.xcconfig | sed -E 's/^[^=]*=[[:space:]]*//' | tr -d '\r')"
+          echo "version=${V}" >> "$GITHUB_OUTPUT"
+          echo "build=${B}" >> "$GITHUB_OUTPUT"
+          echo "value=${V}-build${B}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${V}-${B}" >> "$GITHUB_OUTPUT"
+          echo "Version: ${V} (build ${B})"
+
+      - name: Select Xcode 27.2
         run: |
           set -euo pipefail
           ls -d /Applications/Xcode*.app || true
-          newest="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort | tail -n 1 || true)"
-          if [ -n "$newest" ]; then
-            sudo xcode-select -s "$newest"
+          XCODE_APP="/Applications/Xcode_27.2.app"
+          if [ ! -d "$XCODE_APP" ]; then
+            XCODE_APP="$(ls -d /Applications/Xcode_27.2*.app 2>/dev/null | head -n 1 || true)"
           fi
+          if [ -z "$XCODE_APP" ] || [ ! -d "$XCODE_APP" ]; then
+            echo "Xcode 27.2 not found on runner image"
+            exit 1
+          fi
+          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          echo "DEVELOPER_DIR=$XCODE_APP/Contents/Developer" >> "$GITHUB_ENV"
           xcodebuild -version
+          xcodebuild -version | grep -q "Xcode 27.2"
           xcrun --sdk iphoneos --show-sdk-version
+          xcrun simctl list runtimes
 
       - name: Build unsigned iPhone and iPad IPA
         run: bash Scripts/build-ipa.sh
 
       - name: Verify IPA structure
+        env:
+          EXPECTED_VERSION: ${{ steps.version.outputs.version }}
+          EXPECTED_BUILD: ${{ steps.version.outputs.build }}
         run: |
           set -euo pipefail
           IPA="$(ls Build/Caiyun-*-unsigned.ipa | head -n 1)"
@@ -43,22 +65,12 @@ jobs:
           unzip -p "$IPA" Payload/Caiyun.app/Info.plist > Build/check.plist
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' Build/check.plist)" = "local.caiyun.ios"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' Build/check.plist)" = "彩云"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Build/check.plist)" = "1.0.0"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' Build/check.plist)" = "1"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Build/check.plist)" = "$EXPECTED_VERSION"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' Build/check.plist)" = "$EXPECTED_BUILD"
           test "$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' Build/check.plist)" = "18.0"
           test "$(/usr/libexec/PlistBuddy -c 'Print :UIDeviceFamily:0' Build/check.plist)" = "1"
           test "$(/usr/libexec/PlistBuddy -c 'Print :UIDeviceFamily:1' Build/check.plist)" = "2"
           echo "IPA verified: $IPA"
-
-      - name: Read version
-        id: version
-        run: |
-          V="$(grep -E '^MARKETING_VERSION' BuildSettings.xcconfig | sed -E 's/^[^=]*=[[:space:]]*//' | tr -d '\r')"
-          B="$(grep -E '^CURRENT_PROJECT_VERSION' BuildSettings.xcconfig | sed -E 's/^[^=]*=[[:space:]]*//' | tr -d '\r')"
-          echo "value=${V}-build${B}" >> "$GITHUB_OUTPUT"
-          echo "tag=v${V}-${B}" >> "$GITHUB_OUTPUT"
-          echo "version=${V}" >> "$GITHUB_OUTPUT"
-          echo "build=${B}" >> "$GITHUB_OUTPUT"
 
       - name: Upload unsigned IPA artifact
         uses: actions/upload-artifact@v4
@@ -68,6 +80,17 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+      - name: Build simulator app and capture UI screenshots
+        run: bash Scripts/capture-ui.sh
+
+      - name: Upload UI screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: Caiyun-ui-snapshots
+          path: Build/shots
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -76,7 +99,8 @@ jobs:
           body: |
             未签名 IPA，供自签使用。
             - 版本：${{ steps.version.outputs.version }}（build ${{ steps.version.outputs.build }}）
+            - 构建环境：Xcode 27.2（xcode-27 runner）
             - Commit：${{ github.sha }}
-            - 数据源：彩云天气 H5 匿名接口（v2.5）
+            - 数据源：彩云天气同源接口（wrapper v2.7 / starplucker v3）
           files: Build/Caiyun-*-unsigned.ipa
           fail_on_unmatched_files: true

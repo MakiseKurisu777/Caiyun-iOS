@@ -100,6 +100,14 @@ struct CityListView: View {
                 CitySearchView()
                     .environmentObject(store)
             }
+            .task {
+                #if DEBUG
+                if DebugLaunch.searchQuery != nil {
+                    try? await Task.sleep(nanoseconds: 600_000_000)
+                    showSearch = true
+                }
+                #endif
+            }
         }
     }
 

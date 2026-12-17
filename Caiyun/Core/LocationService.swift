@@ -19,6 +19,7 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
 
     private let manager = CLLocationManager()
     private var continuation: CheckedContinuation<CLLocation, Error>?
+    private var timeoutTask: Task<Void, Never>?
 
     override init() {
         super.init()
@@ -30,7 +31,11 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
     @MainActor
     func requestLocation() async throws -> CLLocation {
         isLocating = true
-        defer { isLocating = false }
+        defer {
+            timeoutTask?.cancel()
+            timeoutTask = nil
+            isLocating = false
+        }
 
         let status = manager.authorizationStatus
         authorizationStatus = status
@@ -40,6 +45,12 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
 
         return try await withCheckedThrowingContinuation { continuation in
             self.continuation = continuation
+            timeoutTask?.cancel()
+            timeoutTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 12_000_000_000)
+                guard !Task.isCancelled, let self else { return }
+                self.finish(throwing: LocationError.failed("定位超时，请重试"))
+            }
             if status == .notDetermined {
                 manager.requestWhenInUseAuthorization()
             } else {

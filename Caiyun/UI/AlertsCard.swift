@@ -6,29 +6,38 @@ struct AlertsCard: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+            ForEach(items) { item in
                 alertBubble(item)
             }
         }
     }
 
+    private func tintColor(_ item: CYAlertItem) -> Color {
+        if let hex = item.tintHex, !hex.isEmpty {
+            return Color.cyHex(hex)
+        }
+        return .orange
+    }
+
     private func alertBubble(_ item: CYAlertItem) -> some View {
         let expanded = expandedIDs.contains(item.id)
+        let tint = tintColor(item)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(tint)
                 Text(item.displayTitle)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
                 if let level = item.displayLevel {
                     Text(level)
                         .font(.caption2.weight(.semibold))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
-                        .background(Color.orange.opacity(0.18), in: Capsule())
-                        .foregroundStyle(.orange)
+                        .background(tint.opacity(0.20), in: Capsule())
+                        .foregroundStyle(.primary)
                 }
             }
 
@@ -41,10 +50,14 @@ struct AlertsCard: View {
             }
 
             HStack(spacing: 6) {
-                Text(item.displayLocation)
-                    .lineLimit(1)
-                if !item.displaySource.isEmpty {
+                if !item.displayLocation.isEmpty {
+                    Text(item.displayLocation)
+                        .lineLimit(1)
+                }
+                if !item.displayLocation.isEmpty && !item.displaySource.isEmpty {
                     Text("·")
+                }
+                if !item.displaySource.isEmpty {
                     Text(item.displaySource)
                         .lineLimit(1)
                 }
@@ -60,6 +73,9 @@ struct AlertsCard: View {
                         }
                     }
                     .font(.caption.weight(.semibold))
+                    .padding(.vertical, 4)
+                    .padding(.horizontal, 2)
+                    .contentShape(Rectangle())
                 }
             }
             .font(.caption2)
@@ -67,10 +83,10 @@ struct AlertsCard: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(Color.orange.opacity(0.25), lineWidth: 1)
+                .strokeBorder(tint.opacity(0.28), lineWidth: 1)
         )
     }
 }

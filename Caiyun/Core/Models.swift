@@ -1,11 +1,12 @@
 import Foundation
 
-// 彩云天气 v2.5 weather 接口数据模型。
-// 字段结构参考官方 v2.5 返回与 MIT 许可的 YuanLinStudio/CaiyunWeather（见 THIRD_PARTY_NOTICES.md），
-// 为适配 H5 匿名网关返回做了精简与容错处理。
+// 彩云天气 App 同源接口数据模型。
+// 数据来自 wrapper.cyapi.cn v2.7（实况 / 综合天气）与 starplucker.cyapi.cn v3（预警 / 地理），
+// 字段结构参考 2026-12-17 逆向报告 api-report.md 与实测样本。
+// 所有模型均为 Codable，合并后的 CYEnvelope 直接落盘做本地缓存。
 
 /// 服务端同一字段在不同接口里可能是数字或字符串，统一转成字符串。
-struct FlexibleString: Decodable, Hashable {
+struct FlexibleString: Codable, Hashable {
     let value: String
 
     init(_ raw: String) { value = raw }
@@ -24,11 +25,16 @@ struct FlexibleString: Decodable, Hashable {
             value = ""
         }
     }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(value)
+    }
 }
 
 // MARK: - 顶层
 
-struct CYEnvelope: Decodable {
+struct CYEnvelope: Codable {
     let status: String?
     let serverTime: Double?
     let location: [Double]?
@@ -41,28 +47,28 @@ struct CYEnvelope: Decodable {
     }
 }
 
-struct CYResult: Decodable {
-    let alert: CYAlert?
+struct CYResult: Codable {
     let realtime: CYRealtime?
     let minutely: CYMinutely?
     let hourly: CYHourly?
     let daily: CYDaily?
+    let alerts: [CYAlertItem]?
     let forecastKeypoint: String?
 
     enum CodingKeys: String, CodingKey {
-        case alert, realtime, minutely, hourly, daily
+        case realtime, minutely, hourly, daily, alerts
         case forecastKeypoint = "forecast_keypoint"
     }
 }
 
 // MARK: - 通用小结构
 
-struct CYWind: Decodable, Hashable {
+struct CYWind: Codable, Hashable {
     let speed: Double?
     let direction: Double?
 }
 
-struct CYAQIValue: Decodable, Hashable {
+struct CYAQIValue: Codable, Hashable {
     let chn: Double?
     let usa: Double?
 
@@ -78,14 +84,20 @@ struct CYAQIValue: Decodable, Hashable {
             usa = nil
         }
     }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(chn, forKey: .chn)
+        try container.encodeIfPresent(usa, forKey: .usa)
+    }
 }
 
-struct CYAQIDescription: Decodable {
+struct CYAQIDescription: Codable {
     let chn: String?
     let usa: String?
 }
 
-struct CYLifeIndexItem: Decodable, Hashable {
+struct CYLifeIndexItem: Codable, Hashable {
     let date: String?
     let index: FlexibleString?
     let desc: String?
@@ -93,24 +105,24 @@ struct CYLifeIndexItem: Decodable, Hashable {
 
 // MARK: - 实况
 
-struct CYLocalPrecipitation: Decodable {
+struct CYLocalPrecipitation: Codable {
     let status: String?
     let datasource: String?
     let intensity: Double?
 }
 
-struct CYNearestPrecipitation: Decodable {
+struct CYNearestPrecipitation: Codable {
     let status: String?
     let distance: Double?
     let intensity: Double?
 }
 
-struct CYPrecipitation: Decodable {
+struct CYPrecipitation: Codable {
     let local: CYLocalPrecipitation?
     let nearest: CYNearestPrecipitation?
 }
 
-struct CYAirQuality: Decodable {
+struct CYAirQuality: Codable {
     let pm25: Double?
     let pm10: Double?
     let o3: Double?
@@ -127,12 +139,12 @@ struct CYAirQuality: Decodable {
     }
 }
 
-struct CYRealtimeLifeIndex: Decodable {
+struct CYRealtimeLifeIndex: Codable {
     let ultraviolet: CYLifeIndexItem?
     let comfort: CYLifeIndexItem?
 }
 
-struct CYRealtime: Decodable {
+struct CYRealtime: Codable {
     let status: String?
     let temperature: Double?
     let humidity: Double?
@@ -157,7 +169,7 @@ struct CYRealtime: Decodable {
 
 // MARK: - 分钟级降水
 
-struct CYMinutely: Decodable {
+struct CYMinutely: Codable {
     let status: String?
     let datasource: String?
     let description: String?
@@ -174,33 +186,33 @@ struct CYMinutely: Decodable {
 
 // MARK: - 逐小时
 
-struct CYHourlyValue: Decodable {
+struct CYHourlyValue: Codable {
     let datetime: String
     let value: Double
 }
 
-struct CYHourlySkycon: Decodable {
+struct CYHourlySkycon: Codable {
     let datetime: String
     let value: String
 }
 
-struct CYHourlyWind: Decodable {
+struct CYHourlyWind: Codable {
     let datetime: String
     let speed: Double?
     let direction: Double?
 }
 
-struct CYHourlyAQI: Decodable {
+struct CYHourlyAQI: Codable {
     let datetime: String
     let value: CYAQIValue
 }
 
-struct CYHourlyAirQuality: Decodable {
+struct CYHourlyAirQuality: Codable {
     let aqi: [CYHourlyAQI]?
     let pm25: [CYHourlyValue]?
 }
 
-struct CYHourly: Decodable {
+struct CYHourly: Codable {
     let status: String?
     let description: String?
     let precipitation: [CYHourlyValue]?
@@ -222,55 +234,55 @@ struct CYHourly: Decodable {
 
 // MARK: - 逐日
 
-struct CYSunTime: Decodable {
+struct CYSunTime: Codable {
     let time: String?
 }
 
-struct CYDailyAstro: Decodable {
+struct CYDailyAstro: Codable {
     let date: String
     let sunrise: CYSunTime?
     let sunset: CYSunTime?
 }
 
-struct CYDailyRange: Decodable {
+struct CYDailyRange: Codable {
     let date: String
     let max: Double?
     let min: Double?
     let avg: Double?
 }
 
-struct CYDailyTemperature: Decodable {
+struct CYDailyTemperature: Codable {
     let date: String
     let max: Double?
     let min: Double?
     let avg: Double?
 }
 
-struct CYDailyWind: Decodable {
+struct CYDailyWind: Codable {
     let date: String
     let max: CYWind?
     let min: CYWind?
     let avg: CYWind?
 }
 
-struct CYDailySkycon: Decodable {
+struct CYDailySkycon: Codable {
     let date: String
     let value: String
 }
 
-struct CYDailyAQI: Decodable {
+struct CYDailyAQI: Codable {
     let date: String
     let max: CYAQIValue?
     let avg: CYAQIValue?
     let min: CYAQIValue?
 }
 
-struct CYDailyAirQuality: Decodable {
+struct CYDailyAirQuality: Codable {
     let aqi: [CYDailyAQI]?
     let pm25: [CYDailyRange]?
 }
 
-struct CYDailyLifeIndex: Decodable {
+struct CYDailyLifeIndex: Codable {
     let ultraviolet: [CYLifeIndexItem]?
     let carWashing: [CYLifeIndexItem]?
     let dressing: [CYLifeIndexItem]?
@@ -278,7 +290,7 @@ struct CYDailyLifeIndex: Decodable {
     let coldRisk: [CYLifeIndexItem]?
 }
 
-struct CYDaily: Decodable {
+struct CYDaily: Codable {
     let status: String?
     let astro: [CYDailyAstro]?
     let precipitation: [CYDailyRange]?
@@ -304,68 +316,45 @@ struct CYDaily: Decodable {
     }
 }
 
-// MARK: - 预警
+// MARK: - 预警（前端统一结构，兼容 v2.5 旧结构与 v3 新结构映射）
 
-struct CYAlert: Decodable {
-    let status: String?
-    let content: [CYAlertItem]?
-}
-
-struct CYAlertItem: Decodable, Identifiable {
-    let rawId: FlexibleString?
-    let rawAlertId: FlexibleString?
-    let rawTitle: FlexibleString?
-    let rawType: FlexibleString?
-    let rawLevel: FlexibleString?
-    let rawStatus: FlexibleString?
-    let rawDescription: FlexibleString?
-    let rawSource: FlexibleString?
-    let rawLocation: FlexibleString?
-    let rawPublishTime: FlexibleString?
-    let rawCode: FlexibleString?
-    let rawAdcode: FlexibleString?
-    let rawProvince: FlexibleString?
-    let rawCity: FlexibleString?
-    let rawCounty: FlexibleString?
-
-    enum CodingKeys: String, CodingKey {
-        case rawId = "id"
-        case rawAlertId = "alertId"
-        case rawTitle = "title"
-        case rawType = "type"
-        case rawLevel = "level"
-        case rawStatus = "status"
-        case rawDescription = "description"
-        case rawSource = "source"
-        case rawLocation = "location"
-        case rawPublishTime = "publish_time"
-        case rawCode = "code"
-        case rawAdcode = "adcode"
-        case rawProvince = "province"
-        case rawCity = "city"
-        case rawCounty = "county"
-    }
-
-    var id: String {
-        if let v = rawId?.value, !v.isEmpty { return v }
-        if let v = rawAlertId?.value, !v.isEmpty { return v }
-        return "\(rawTitle?.value ?? "")|\(rawPublishTime?.value ?? "")|\(rawLocation?.value ?? "")"
-    }
+struct CYAlertItem: Codable, Identifiable, Hashable {
+    let id: String
+    let title: String
+    let description: String
+    let source: String
+    let level: String?
+    let location: String
+    /// v3 预警自带的 RGB 十六进制色（如 "3764FF"），旧结构为 nil 时 UI 用默认橙色。
+    let tintHex: String?
 
     var displayTitle: String {
-        let t = rawTitle?.value ?? ""
-        return t.isEmpty ? "气象预警" : t
+        title.isEmpty ? "气象预警" : title
     }
 
-    var displayDescription: String { rawDescription?.value ?? "" }
-    var displaySource: String { rawSource?.value ?? "" }
+    var displayDescription: String { description }
+    var displaySource: String { source }
     var displayLevel: String? {
-        let v = rawLevel?.value ?? ""
-        return v.isEmpty ? nil : v
+        guard let level, !level.isEmpty else { return nil }
+        return level
     }
-    var displayLocation: String {
-        let parts = [rawProvince?.value, rawCity?.value, rawCounty?.value].compactMap { $0 }.filter { !$0.isEmpty }
-        if !parts.isEmpty { return parts.joined(separator: " ") }
-        return rawLocation?.value ?? ""
+    var displayLocation: String { location }
+}
+
+// MARK: - v3 地理接口
+
+struct CYPlaceResult: Decodable, Hashable {
+    struct Location: Decodable, Hashable {
+        let latitude: Double
+        let longitude: Double
     }
+
+    let name: String
+    let address: String?
+    let location: Location
+}
+
+struct CYReverseResult: Decodable {
+    let name: String?
+    let address: String?
 }

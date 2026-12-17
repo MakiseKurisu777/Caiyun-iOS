@@ -51,7 +51,7 @@ struct AirQualityCard: View {
                     pollutantCard("CO", air.co, unit: "mg/m³")
                 }
 
-                Text("国标 AQI · 污染物浓度单位 μg/m³（CO 为 mg/m³）")
+                Text("AQI 国标 · 除 CO 为 mg/m³ 外，其余污染物为 μg/m³")
                     .font(.caption2)
                     .foregroundStyle(CYTheme.tertiaryText)
             }
@@ -123,7 +123,7 @@ struct AQIScaleBar: View {
                     }
                 }
                 Circle()
-                    .fill(Color(uiColor: .systemBackground))
+                    .fill(CYTheme.cardBackground)
                     .frame(width: 12, height: 12)
                     .overlay(Circle().stroke(Color.primary.opacity(0.55), lineWidth: 2))
                     .offset(x: max(0, min(width - 12, width * fraction(value) - 6)))

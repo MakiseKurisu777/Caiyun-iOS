@@ -23,22 +23,26 @@ struct DailyCard: View {
 
     private var rows: [DayRow] {
         guard let daily, let temperatures = daily.temperature, !temperatures.isEmpty else { return [] }
-        return temperatures.prefix(16).map { item in
+        return temperatures.prefix(15).compactMap { item -> DayRow? in
             let date = item.date
-            let skycon = daily.skycon?.first(where: { $0.date == date })?.value
-            let precipitation = daily.precipitation?.first(where: { $0.date == date })?.avg
-            let humidity = daily.humidity?.first(where: { $0.date == date })?.avg
-            let wind = daily.wind?.first(where: { $0.date == date })?.avg
-            let aqi = daily.airQuality?.aqi?.first(where: { $0.date == date })?.avg?.chn
-            let astro = daily.astro?.first(where: { $0.date == date })
+            let dayKey = String(date.prefix(10))
+            let low = item.min ?? item.avg
+            let high = item.max ?? item.avg
+            guard let low, let high else { return nil }
+            let skycon = daily.skycon?.first(where: { String($0.date.prefix(10)) == dayKey })?.value
+            let precipitation = daily.precipitation?.first(where: { String($0.date.prefix(10)) == dayKey })?.avg
+            let humidity = daily.humidity?.first(where: { String($0.date.prefix(10)) == dayKey })?.avg
+            let wind = daily.wind?.first(where: { String($0.date.prefix(10)) == dayKey })?.avg
+            let aqi = daily.airQuality?.aqi?.first(where: { String($0.date.prefix(10)) == dayKey })?.avg?.chn
+            let astro = daily.astro?.first(where: { String($0.date.prefix(10)) == dayKey })
             return DayRow(
-                id: date,
+                id: dayKey,
                 date: date,
                 label: CYFormat.dayLabel(date),
                 shortDate: CYFormat.shortDate(date),
                 skycon: skycon,
-                min: item.min ?? 0,
-                max: item.max ?? 0,
+                min: low,
+                max: high,
                 precipitation: precipitation,
                 humidity: humidity,
                 windSpeed: wind?.speed,
@@ -129,6 +133,7 @@ struct DailyCard: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(row.label) \(SkyconStyle.name(row.skycon)) 最低 \(CYFormat.temp(row.min)) 最高 \(CYFormat.temp(row.max))")
         .accessibilityHint("轻点展开或收起当日详情")
+        .accessibilityValue(expandedID == row.id ? "已展开" : "已收起")
     }
 
     private func detailGrid(_ row: DayRow) -> some View {

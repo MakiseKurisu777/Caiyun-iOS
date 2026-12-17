@@ -2,7 +2,6 @@ import SwiftUI
 
 struct HeaderBlock: View {
     let city: SavedCity?
-    let envelope: CYEnvelope
     let result: CYResult
 
     private var realtime: CYRealtime? { result.realtime }
@@ -44,6 +43,7 @@ struct HeaderBlock: View {
                     .font(.caption.weight(.semibold))
                 Text(city?.name ?? "当前位置")
                     .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 4)
                 if let today {
                     Text("最高 \(CYFormat.temp(today.max))  最低 \(CYFormat.temp(today.min))")

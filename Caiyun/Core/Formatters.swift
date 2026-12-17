@@ -57,7 +57,8 @@ enum CYFormat {
     static func shortDate(_ date: String) -> String {
         let dayKey = String(date.prefix(10))
         guard let parsed = dayParser.date(from: dayKey) else { return "" }
-        let calendar = Calendar(identifier: .gregorian)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = shanghai
         let month = calendar.component(.month, from: parsed)
         let day = calendar.component(.day, from: parsed)
         return "\(month)/\(day)"
@@ -83,11 +84,11 @@ enum CYFormat {
     static func aqiLevel(_ value: Double?) -> String {
         guard let value else { return "—" }
         switch value {
-        case ..<50: return "优"
-        case ..<100: return "良"
-        case ..<150: return "轻度污染"
-        case ..<200: return "中度污染"
-        case ..<300: return "重度污染"
+        case ...50: return "优"
+        case ...100: return "良"
+        case ...150: return "轻度污染"
+        case ...200: return "中度污染"
+        case ...300: return "重度污染"
         default: return "严重污染"
         }
     }
@@ -95,11 +96,11 @@ enum CYFormat {
     static func aqiColorHex(_ value: Double?) -> String {
         guard let value else { return "8E8E93" }
         switch value {
-        case ..<50: return "34C759"
-        case ..<100: return "FFCC00"
-        case ..<150: return "FF9500"
-        case ..<200: return "FF3B30"
-        case ..<300: return "AF52DE"
+        case ...50: return "34C759"
+        case ...100: return "FFCC00"
+        case ...150: return "FF9500"
+        case ...200: return "FF3B30"
+        case ...300: return "AF52DE"
         default: return "8B0000"
         }
     }

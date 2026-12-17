@@ -59,8 +59,13 @@ enum CityCatalog {
 }
 
 enum CityResolver {
-    /// 逆地理编码拿到城市名，回退到「当前位置」。
+    /// 逆地理编码拿到城市名：优先彩云 v3 geo/reverse，失败回退 CoreLocation。
     static func reverseName(latitude: Double, longitude: Double) async -> String? {
+        if let result = try? await CaiyunClient.shared.reversePlace(latitude: latitude, longitude: longitude),
+           let city = cityName(from: result) {
+            return city
+        }
+
         let geocoder = CLGeocoder()
         let location = CLLocation(latitude: latitude, longitude: longitude)
         let placemarks = try? await geocoder.reverseGeocodeLocation(location, preferredLocale: Locale(identifier: "zh_CN"))
@@ -69,7 +74,20 @@ enum CityResolver {
         return candidates.compactMap { $0 }.first { !$0.isEmpty }
     }
 
-    /// 城市搜索：本地热门城市 + MapKit 本地搜索，按坐标去重。
+    private static func cityName(from result: CYReverseResult) -> String? {
+        let parts = (result.address ?? "")
+            .split(whereSeparator: { $0 == " " || $0 == "," || $0 == "·" })
+            .map(String.init)
+        if let city = parts.first(where: { part in
+            part.hasSuffix("市") || part.hasSuffix("自治州") || part.hasSuffix("地区") || part.hasSuffix("盟")
+        }) {
+            return city
+        }
+        if let name = result.name, !name.isEmpty { return name }
+        return parts.last
+    }
+
+    /// 城市/地点搜索：本地热门城市 + 彩云 v3 地点搜索（失败回退 MapKit），按名称与坐标去重。
     static func search(_ query: String) async -> [CitySuggestion] {
         let keyword = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !keyword.isEmpty else { return [] }
@@ -88,26 +106,44 @@ enum CityResolver {
             append(CitySuggestion(name: city.name, subtitle: "热门城市", latitude: city.latitude, longitude: city.longitude))
         }
 
-        let request = MKLocalSearch.Request()
-        request.naturalLanguageQuery = keyword
-        let response: MKLocalSearch.Response? = await withCheckedContinuation { continuation in
-            MKLocalSearch(request: request).start { response, _ in
-                continuation.resume(returning: response)
+        var usedCaiyun = false
+        if let places = try? await CaiyunClient.shared.searchPlaces(query: keyword), !places.isEmpty {
+            usedCaiyun = true
+            for place in places {
+                let address = place.address?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let subtitle = (address?.isEmpty ?? true) ? nil : address
+                append(CitySuggestion(
+                    name: place.name,
+                    subtitle: subtitle,
+                    latitude: place.location.latitude,
+                    longitude: place.location.longitude
+                ))
+                if results.count >= 20 { break }
             }
         }
-        if let items = response?.mapItems {
-            for item in items {
-                let placemark = item.placemark
-                let name = placemark.locality ?? placemark.administrativeArea ?? placemark.name ?? ""
-                guard !name.isEmpty else { continue }
-                let coordinate = placemark.coordinate
-                guard CLLocationCoordinate2DIsValid(coordinate) else { continue }
-                let subtitleParts = [placemark.administrativeArea, placemark.subLocality, placemark.name]
-                    .compactMap { $0 }
-                    .filter { !$0.isEmpty && $0 != name }
-                let subtitle = subtitleParts.isEmpty ? nil : subtitleParts.joined(separator: " · ")
-                append(CitySuggestion(name: name, subtitle: subtitle, latitude: coordinate.latitude, longitude: coordinate.longitude))
-                if results.count >= 16 { break }
+
+        if !usedCaiyun {
+            let request = MKLocalSearch.Request()
+            request.naturalLanguageQuery = keyword
+            let response: MKLocalSearch.Response? = await withCheckedContinuation { continuation in
+                MKLocalSearch(request: request).start { response, _ in
+                    continuation.resume(returning: response)
+                }
+            }
+            if let items = response?.mapItems {
+                for item in items {
+                    let placemark = item.placemark
+                    let name = placemark.locality ?? placemark.administrativeArea ?? placemark.name ?? ""
+                    guard !name.isEmpty else { continue }
+                    let coordinate = placemark.coordinate
+                    guard CLLocationCoordinate2DIsValid(coordinate) else { continue }
+                    let subtitleParts = [placemark.administrativeArea, placemark.subLocality, placemark.name]
+                        .compactMap { $0 }
+                        .filter { !$0.isEmpty && $0 != name }
+                    let subtitle = subtitleParts.isEmpty ? nil : subtitleParts.joined(separator: " · ")
+                    append(CitySuggestion(name: name, subtitle: subtitle, latitude: coordinate.latitude, longitude: coordinate.longitude))
+                    if results.count >= 20 { break }
+                }
             }
         }
         return results
