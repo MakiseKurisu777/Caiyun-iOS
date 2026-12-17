@@ -3,17 +3,74 @@ import SwiftUI
 struct AlertsCard: View {
     let items: [CYAlertItem]
     @State private var selectedAlert: CYAlertItem?
+    @State private var page = 0
+    @State private var isDragging = false
+    @State private var lastInteraction = Date.distantPast
+    private let ticker = Timer.publish(every: 5, on: .main, in: .common).autoconnect()
 
+    /// 多条预警时一次只展示一条并自动轮播；用户手动翻页后暂停一段时间。
     var body: some View {
-        VStack(spacing: 10) {
-            ForEach(items) { item in
-                alertBubble(item)
+        VStack(spacing: 6) {
+            TabView(selection: $page) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    alertBubble(item)
+                        .tag(index)
+                }
             }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .frame(height: 114)
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 8)
+                    .onChanged { _ in
+                        isDragging = true
+                    }
+                    .onEnded { _ in
+                        isDragging = false
+                        lastInteraction = Date()
+                    }
+            )
+
+            if items.count > 1 {
+                pageIndicator
+            }
+        }
+        .onReceive(ticker) { _ in
+            guard items.count > 1, selectedAlert == nil, !isDragging,
+                  Date().timeIntervalSince(lastInteraction) > 20 else { return }
+            withAnimation(.easeInOut(duration: 0.35)) {
+                page = (page + 1) % items.count
+            }
+        }
+        .onChange(of: items.count) { _, count in
+            if page >= count { page = 0 }
         }
         .sheet(item: $selectedAlert) { item in
             AlertDetailView(item: item)
                 .presentationDragIndicator(.visible)
         }
+    }
+
+    private var pageIndicator: some View {
+        HStack(spacing: 2) {
+            ForEach(0..<items.count, id: \.self) { index in
+                Button {
+                    lastInteraction = Date()
+                    withAnimation(.easeInOut(duration: 0.3)) {
+                        page = index
+                    }
+                } label: {
+                    Capsule()
+                        .fill(index == page ? tintColor(items[index]) : Color.primary.opacity(0.18))
+                        .frame(width: index == page ? 16 : 6, height: 6)
+                        .padding(.vertical, 9)
+                        .padding(.horizontal, 5)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("第 \(index + 1) 条预警，共 \(items.count) 条")
+            }
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private func tintColor(_ item: CYAlertItem) -> Color {
@@ -28,15 +85,15 @@ struct AlertsCard: View {
         return Button {
             selectedAlert = item
         } label: {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(tint)
                     Text(item.displayTitle)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                     Spacer(minLength: 4)
                     if let level = item.displayLevel {
                         Text(level)
@@ -48,34 +105,24 @@ struct AlertsCard: View {
                     }
                 }
 
-                if !item.displayDescription.isEmpty {
-                    Text(item.displayDescription)
-                        .font(.footnote)
-                        .foregroundStyle(CYTheme.secondaryText)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                Text(item.displayDescription)
+                    .font(.footnote)
+                    .foregroundStyle(CYTheme.secondaryText)
+                    .lineLimit(2, reservesSpace: true)
+                    .multilineTextAlignment(.leading)
 
                 HStack(spacing: 6) {
-                    if !item.displayLocation.isEmpty {
-                        Text(item.displayLocation)
-                            .lineLimit(1)
-                    }
-                    if !item.displayLocation.isEmpty && !item.displaySource.isEmpty {
-                        Text("·")
-                    }
-                    if !item.displaySource.isEmpty {
-                        Text(item.displaySource)
+                    let source = [item.displayLocation, item.displaySource]
+                        .filter { !$0.isEmpty }
+                        .joined(separator: " · ")
+                    if !source.isEmpty {
+                        Text(source)
                             .lineLimit(1)
                     }
                     Spacer(minLength: 4)
-                    HStack(spacing: 2) {
-                        Text("查看详情")
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 9, weight: .semibold))
-                    }
-                    .foregroundStyle(tint)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(tint)
                 }
                 .font(.caption2)
                 .foregroundStyle(CYTheme.tertiaryText)

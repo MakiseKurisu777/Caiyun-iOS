@@ -128,7 +128,7 @@ struct HourlyDetailView: View {
                         chartCard
                             .padding(.horizontal, 16)
 
-                        Text("在曲线上按住并拖动，即可查看对应时刻的详细数据。")
+                        Text("左右滑动曲线可查看更远时刻，按住曲线可读取对应时刻的详细数据。")
                             .font(.caption2)
                             .foregroundStyle(CYTheme.tertiaryText)
                             .padding(.horizontal, 16)
@@ -152,10 +152,11 @@ struct HourlyDetailView: View {
     private func readout(_ point: HourlyPoint) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                Image(systemName: SkyconStyle.symbol(point.skycon))
-                    .symbolRenderingMode(.hierarchical)
-                    .font(.title2)
-                    .foregroundStyle(SkyconStyle.tint(point.skycon))
+                WeatherIcon(
+                    code: point.skycon,
+                    isNight: SkyconStyle.isNight(datetime: point.datetime),
+                    size: 36
+                )
                 VStack(alignment: .leading, spacing: 2) {
                     Text(point.detailTime)
                         .font(.headline)
@@ -206,16 +207,19 @@ struct HourlyDetailView: View {
 
             let values = metricValues()
             let tint = metricTint()
-            InteractiveLineChart(
+            ScrollableTrendChart(
                 values: values,
                 labels: chartLabels,
                 tint: tint,
                 barMode: metric.barMode,
+                visibleCount: range.rawValue,
+                axisWidth: 46,
                 valueFormatter: { metricFormatter($0) },
                 bubbleTitle: { index in
                     guard index >= 0, index < points.count else { return "" }
                     return points[index].detailTime
                 },
+                initialIndex: selectedIndex,
                 selectedIndex: $selectedIndex
             )
             .frame(height: 250)
@@ -256,10 +260,18 @@ struct HourlyDetailView: View {
 
     private var chartLabels: [ChartLabel] {
         guard !points.isEmpty else { return [] }
-        let step = points.count > 24 ? 8 : 6
+        let step = 6
         var labels: [ChartLabel] = []
         for index in stride(from: 0, to: points.count, by: step) {
-            labels.append(ChartLabel(index: index, text: index == 0 ? "现在" : points[index].shortHour))
+            let text: String
+            if index == 0 {
+                text = "现在"
+            } else if points[index].hour == 0 {
+                text = points[index].shortDate
+            } else {
+                text = points[index].shortHour
+            }
+            labels.append(ChartLabel(index: index, text: text))
         }
         return labels
     }

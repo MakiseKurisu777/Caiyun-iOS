@@ -3,6 +3,7 @@ import SwiftUI
 struct DailyCard: View {
     let daily: CYDaily?
     var cityName: String? = nil
+    var currentTemperature: Double? = nil
 
     @EnvironmentObject private var settings: AppSettings
     @State private var showAll = false
@@ -31,21 +32,21 @@ struct DailyCard: View {
                     SectionTitle(title: showAll ? "15 天预报" : "7 天预报", systemImage: "calendar")
                     Spacer()
                     Menu {
-                        ForEach(DailyRowField.allCases) { field in
-                            Button {
-                                settings.setDailyField(field, enabled: !settings.dailyFields.contains(field))
-                            } label: {
-                                Label(
-                                    field.title,
-                                    systemImage: settings.dailyFields.contains(field) ? "checkmark.circle.fill" : "circle"
-                                )
+                        Section("显示内容") {
+                            ForEach(DailyRowField.allCases) { field in
+                                Button {
+                                    settings.setDailyField(field, enabled: !settings.dailyFields.contains(field))
+                                } label: {
+                                    Label(field.title, systemImage: settings.dailyFields.contains(field) ? "checkmark" : "")
+                                }
                             }
                         }
                     } label: {
                         Image(systemName: "slider.horizontal.3")
                             .font(.footnote.weight(.semibold))
-                            .padding(.vertical, 4)
-                            .padding(.leading, 4)
+                            .foregroundStyle(CYTheme.accent)
+                            .frame(width: 36, height: 36)
+                            .contentShape(Rectangle())
                     }
                     .accessibilityLabel("自定义逐日预报显示内容")
                 }
@@ -110,10 +111,8 @@ struct DailyCard: View {
                     .frame(width: 46, alignment: .leading)
 
                     VStack(spacing: 2) {
-                        Image(systemName: SkyconStyle.symbol(row.skycon))
-                            .symbolRenderingMode(.hierarchical)
-                            .font(.body)
-                            .foregroundStyle(SkyconStyle.tint(row.skycon))
+                        WeatherIcon(code: row.skycon, size: 24)
+                            .frame(height: 24)
                         Text(SkyconStyle.name(row.skycon))
                             .font(.system(size: 9))
                             .foregroundStyle(CYTheme.secondaryText)
@@ -128,7 +127,13 @@ struct DailyCard: View {
                         .monospacedDigit()
                         .frame(width: 32, alignment: .trailing)
 
-                    TempRangeBar(low: row.min, high: row.max, globalLow: globalMin, globalHigh: globalMax)
+                    TempRangeBar(
+                        low: row.min,
+                        high: row.max,
+                        globalLow: globalMin,
+                        globalHigh: globalMax,
+                        current: row.label == "今天" ? currentTemperature : nil
+                    )
                         .frame(height: 6)
 
                     Text(settings.temperature(row.max))
@@ -194,6 +199,7 @@ struct TempRangeBar: View {
     let high: Double
     let globalLow: Double
     let globalHigh: Double
+    var current: Double? = nil
 
     var body: some View {
         GeometryReader { geo in
@@ -217,6 +223,16 @@ struct TempRangeBar: View {
                     )
                     .frame(width: barWidth)
                     .offset(x: offsetX)
+                // 与 Apple 天气一致：今天的温度条上用白点标出当前温度。
+                if let current, current >= low, current <= high {
+                    let daySpan = max(high - low, 0.1)
+                    let dotX = offsetX + barWidth * CGFloat((current - low) / daySpan)
+                    Circle()
+                        .fill(Color.white)
+                        .frame(width: 6, height: 6)
+                        .overlay(Circle().stroke(Color.black.opacity(0.45), lineWidth: 1.5))
+                        .offset(x: min(max(dotX - 3, 0), max(width - 6, 0)))
+                }
             }
         }
     }

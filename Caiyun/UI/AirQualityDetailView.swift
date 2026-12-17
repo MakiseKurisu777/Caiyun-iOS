@@ -163,29 +163,17 @@ struct AirQualityDetailView: View {
                     ChartLabel(index: index, text: index == 0 ? "现在" : CYFormat.hourShort(points[index].datetime))
                 }
                 let tint: Color = metric == .aqi ? levelColor : Color.cyHex("8E8E93")
-                if let index = selectedIndex, index >= 0, index < points.count {
-                    HStack(spacing: 6) {
-                        Text(CYFormat.hourDateTime(points[index].datetime))
-                            .font(.subheadline.weight(.semibold))
-                            .monospacedDigit()
-                        Spacer(minLength: 4)
-                        Text(formatValue(values[index]))
-                            .font(.subheadline.weight(.semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(metric == .aqi ? Color.cyHex(CYFormat.aqiColorHex(values[index])) : Color.primary)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(CYTheme.tileBackground, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                }
-                InteractiveLineChart(
+                ScrollableTrendChart(
                     values: values,
                     labels: labels,
                     tint: tint,
+                    visibleCount: points.count,
+                    axisWidth: 58,
                     valueFormatter: { formatValue($0) },
+                    showsBubble: true,
                     bubbleTitle: { index in
                         guard index >= 0, index < points.count else { return "" }
-                        return CYFormat.hourShort(points[index].datetime)
+                        return CYFormat.hourDateTime(points[index].datetime)
                     },
                     selectedIndex: $selectedIndex
                 )
@@ -258,7 +246,6 @@ struct AirQualityDetailView: View {
                 .font(.caption2)
                 .foregroundStyle(CYTheme.secondaryText)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
                 .minimumScaleFactor(0.75)
         }
         .padding(10)

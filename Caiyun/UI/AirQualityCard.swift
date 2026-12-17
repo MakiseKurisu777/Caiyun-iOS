@@ -103,32 +103,20 @@ struct AirQualityCard: View {
                 ChartLabel(index: index, text: index == 0 ? "现在" : CYFormat.hourShort(hourlyItems[index].datetime))
             }
             VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("24 小时 AQI 趋势")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(CYTheme.secondaryText)
-                    Spacer()
-                    if let index = selectedIndex, index >= 0, index < hourlyItems.count {
-                        Text("\(CYFormat.hourDateTime(hourlyItems[index].datetime)) · \(Int(values[index].rounded()))")
-                            .font(.caption2)
-                            .foregroundStyle(CYTheme.secondaryText)
-                            .monospacedDigit()
-                    } else {
-                        Text("按住左右滑动")
-                            .font(.caption2)
-                            .foregroundStyle(CYTheme.tertiaryText)
-                    }
-                }
-                InteractiveLineChart(
+                Text("24 小时 AQI 趋势")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(CYTheme.secondaryText)
+                ScrollableTrendChart(
                     values: values,
                     labels: labels,
                     tint: levelColor,
+                    visibleCount: hourlyItems.count,
+                    axisWidth: 34,
                     valueFormatter: { "\(Int($0.rounded()))" },
                     showsBubble: true,
-                    leadingInset: 34,
                     bubbleTitle: { index in
                         guard index >= 0, index < hourlyItems.count else { return "" }
-                        return CYFormat.hourShort(hourlyItems[index].datetime)
+                        return CYFormat.hourDateTime(hourlyItems[index].datetime)
                     },
                     selectedIndex: $selectedIndex
                 )

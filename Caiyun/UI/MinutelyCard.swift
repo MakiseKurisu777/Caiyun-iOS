@@ -59,33 +59,18 @@ struct MinutelyCard: View {
             }
 
             if hasRain && series.count > 1 {
-                HStack {
-                    if let index = selectedMinute, index >= 0, index < series.count {
-                        Text(index == 0 ? "现在" : "\(index) 分钟后")
-                            .font(.caption.weight(.semibold))
-                            .monospacedDigit()
-                        Spacer()
-                        Text(settings.precipitationIntensity(series[index]))
-                            .font(.caption.weight(.semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(CYTheme.accent)
-                    } else {
-                        Text("按住曲线左右滑动")
-                            .font(.caption2)
-                            .foregroundStyle(CYTheme.tertiaryText)
-                    }
-                }
-                InteractiveLineChart(
+                ScrollableTrendChart(
                     values: series,
                     labels: chartLabels,
                     tint: CYTheme.accent,
+                    visibleCount: series.count,
+                    axisWidth: 46,
                     valueFormatter: { settings.precipitationIntensity($0) },
                     showsBubble: true,
-                    leadingInset: 46,
                     bubbleTitle: { index in index == 0 ? "现在" : "\(index) 分钟后" },
                     selectedIndex: $selectedMinute
                 )
-                .frame(height: 190)
+                .frame(height: 180)
             } else {
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark.circle.fill")
@@ -252,30 +237,17 @@ struct MinutelyDetailView: View {
     private var chartCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             SectionTitle(title: "分钟级降水强度", systemImage: "chart.xyaxis.line")
-            if let index = selectedMinute, index >= 0, index < series.count {
-                HStack(spacing: 6) {
-                    Text(index == 0 ? "现在" : "\(index) 分钟后")
-                        .font(.subheadline.weight(.semibold))
-                        .monospacedDigit()
-                    Spacer(minLength: 4)
-                    Text(settings.precipitationIntensity(series[index]))
-                        .font(.subheadline.weight(.semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(CYTheme.accent)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(CYTheme.tileBackground, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            }
-            InteractiveLineChart(
+            ScrollableTrendChart(
                 values: series,
                 labels: minutelyLabels(count: series.count),
                 tint: CYTheme.accent,
+                visibleCount: series.count,
+                axisWidth: 46,
                 valueFormatter: { settings.precipitationIntensity($0) },
                 bubbleTitle: { index in index == 0 ? "现在" : "\(index) 分钟后" },
                 selectedIndex: $selectedMinute
             )
-            .frame(height: 260)
+            .frame(height: 250)
             Text("按住曲线左右滑动查看任意分钟的降水强度；降水强度单位 \(settings.precipitationUnit.shortTitle)/h。")
                 .font(.caption2)
                 .foregroundStyle(CYTheme.tertiaryText)

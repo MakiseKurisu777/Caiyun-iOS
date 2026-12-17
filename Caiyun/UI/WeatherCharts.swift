@@ -7,35 +7,9 @@ struct ChartLabel: Identifiable, Equatable {
 }
 
 enum ChartMath {
-    /// 将数值序列映射到矩形内的坐标点。
-    static func points(values: [Double], in rect: CGRect, minValue: Double, maxValue: Double) -> [CGPoint] {
-        guard !values.isEmpty else { return [] }
-        let span = max(maxValue - minValue, 0.0001)
-        let denominator = max(values.count - 1, 1)
-        return values.enumerated().map { index, value in
-            let x = rect.minX + rect.width * CGFloat(index) / CGFloat(denominator)
-            let ratio = CGFloat((value - minValue) / span)
-            let y = rect.maxY - rect.height * min(max(ratio, 0), 1)
-            return CGPoint(x: x, y: y)
-        }
-    }
-
-    static func niceRange(_ values: [Double], padding: Double = 0.16) -> (min: Double, max: Double) {
-        guard let low = values.min(), let high = values.max() else { return (0, 1) }
-        if abs(high - low) < 0.0001 {
-            let delta = max(abs(high) * 0.1, 1)
-            return (low - delta, high + delta)
-        }
-        let pad = (high - low) * padding
-        return (low - pad, high + pad)
-    }
-
-    /// Catmull-Rom 样条转三次贝塞尔，得到平滑曲线。
-    static func smoothPath(_ points: [CGPoint]) -> Path {
-        var path = Path()
-        guard let first = points.first else { return path }
-        path.move(to: first)
-        guard points.count > 1 else { return path }
+    /// 把 Catmull-Rom 平滑曲线段直接追加到当前子路径。
+    static func addSmoothCurves(to path: inout Path, points: [CGPoint]) {
+        guard points.count > 1 else { return }
         for index in 0..<(points.count - 1) {
             let p0 = points[max(index - 1, 0)]
             let p1 = points[index]
@@ -45,21 +19,30 @@ enum ChartMath {
             let control2 = CGPoint(x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6)
             path.addCurve(to: p2, control1: control1, control2: control2)
         }
+    }
+
+    static func smoothPath(_ points: [CGPoint]) -> Path {
+        var path = Path()
+        guard let first = points.first else { return path }
+        path.move(to: first)
+        addSmoothCurves(to: &path, points: points)
         return path
     }
 
+    /// 曲线下方的封闭面积。曲线段必须写进同一条子路径，
+    /// 否则 addPath 不会推进当前点，闭合时会被连成一个三角形。
     static func areaPath(_ points: [CGPoint], baseline: CGFloat) -> Path {
         var path = Path()
         guard let first = points.first, let last = points.last else { return path }
         path.move(to: CGPoint(x: first.x, y: baseline))
         path.addLine(to: first)
-        path.addPath(smoothPath(points))
+        addSmoothCurves(to: &path, points: points)
         path.addLine(to: CGPoint(x: last.x, y: baseline))
         path.closeSubpath()
         return path
     }
 
-    static func bandPath(_ upper: [CGPoint], lower: [CGPoint]) -> Path {
+    static func bandPath(upper: [CGPoint], lower: [CGPoint]) -> Path {
         var path = Path()
         guard let first = upper.first, let last = upper.last, !lower.isEmpty else { return path }
         path.move(to: first)
@@ -69,425 +52,362 @@ enum ChartMath {
         path.closeSubpath()
         return path
     }
+
+    /// 取整到 1 / 2 / 5 × 10^n 的“整齐”步长。
+    static func niceStep(_ raw: Double) -> Double {
+        guard raw > 0, raw.isFinite else { return 1 }
+        let exponent = floor(log10(raw))
+        let base = pow(10, exponent)
+        let fraction = raw / base
+        let nice: Double
+        if fraction <= 1 { nice = 1 }
+        else if fraction <= 2 { nice = 2 }
+        else if fraction <= 5 { nice = 5 }
+        else { nice = 10 }
+        return nice * base
+    }
+
+    /// 纵轴范围与刻度：上下限对齐到步长，保证相邻刻度标签不会重复。
+    static func axis(min low: Double, max high: Double) -> (lower: Double, upper: Double, ticks: [Double]) {
+        var lo = min(low, high)
+        var hi = max(low, high)
+        if !lo.isFinite || !hi.isFinite { return (0, 1, [0, 0.5, 1]) }
+        if hi - lo < 0.0001 {
+            lo -= 1
+            hi += 1
+        }
+        let step = niceStep((hi - lo) / 2)
+        let lower = floor(lo / step) * step
+        var upper = ceil(hi / step) * step
+        if upper - lower < step * 2 { upper = lower + step * 2 }
+        var ticks: [Double] = []
+        var value = lower
+        while value <= upper + step * 0.001 {
+            ticks.append(value)
+            value += step
+        }
+        return (lower, upper, ticks)
+    }
 }
 
-private func clampX(_ x: CGFloat, width: CGFloat, margin: CGFloat = 20) -> CGFloat {
-    min(max(x, margin), max(margin, width - margin))
-}
-
-/// 卡片内嵌的轻量曲线图：平滑曲线 + 渐变面积 + 最高/最低值标注 + 可选横轴标签。
-struct MiniCurveChart: View {
+/// 可横向滑动的趋势曲线：曲线与横轴随手指平移，按住时选中点与气泡跟随手指。
+/// 纵轴刻度固定在左侧；`visibleCount` 决定视口内能看到多少个数据点。
+struct ScrollableTrendChart: View {
     let values: [Double]
-    var labels: [ChartLabel] = []
+    var secondaryValues: [Double]? = nil
+    let labels: [ChartLabel]
     var tint: Color = CYTheme.accent
-    var valueFormatter: ((Double) -> String)? = nil
-    var showsExtremeLabels: Bool = true
-    var chartHeight: CGFloat = 86
+    var secondaryTint: Color = Color(red: 0.29, green: 0.56, blue: 0.98)
+    var barMode: Bool = false
+    var visibleCount: Int = 24
+    var axisWidth: CGFloat = 34
+    var valueFormatter: (Double) -> String
+    var showsBubble: Bool = true
+    var bubbleTitle: ((Int) -> String)? = nil
+    var bubbleExtra: ((Int) -> String)? = nil
+    var initialIndex: Int? = nil
+    @Binding var selectedIndex: Int?
 
-    private var range: (min: Double, max: Double) {
-        ChartMath.niceRange(values)
+    @State private var scrollX: CGFloat = 0
+    @State private var isScrubbing = false
+
+    private static let viewport = "caiyun.chart.viewport"
+
+    private struct ChartLayout {
+        let size: CGSize
+        let axisWidth: CGFloat
+        let top: CGFloat
+        let plotHeight: CGFloat
+        let pad: CGFloat
+        let spacing: CGFloat
+        let visibleWidth: CGFloat
+        let contentWidth: CGFloat
+        let lower: Double
+        let upper: Double
+        let ticks: [Double]
+
+        var baseline: CGFloat { top + plotHeight }
+
+        func x(_ index: Int) -> CGFloat { pad + CGFloat(index) * spacing }
+
+        func y(_ value: Double) -> CGFloat {
+            let span = max(upper - lower, 0.0001)
+            let ratio = min(max((value - lower) / span, 0), 1)
+            return top + plotHeight * CGFloat(1 - ratio)
+        }
+    }
+
+    private var hasSecondary: Bool {
+        guard let secondaryValues else { return false }
+        return secondaryValues.count == values.count && values.count > 1
+    }
+
+    private func makeLayout(size: CGSize) -> ChartLayout {
+        let top: CGFloat = showsBubble ? 38 : 12
+        let bottom: CGFloat = 22
+        let pad: CGFloat = 10
+        let visibleWidth = max(size.width - axisWidth, 1)
+        let spacing = max((visibleWidth - 2 * pad) / CGFloat(max(visibleCount - 1, 1)), 1)
+        let contentWidth = max(visibleWidth, 2 * pad + CGFloat(max(values.count - 1, 0)) * spacing)
+
+        let axisInfo: (lower: Double, upper: Double, ticks: [Double])
+        if barMode {
+            axisInfo = ChartMath.axis(min: 0, max: max(values.max() ?? 0, 0.0001) * 1.1)
+        } else if let secondaryValues, hasSecondary {
+            let low = min(values.min() ?? 0, secondaryValues.min() ?? 0)
+            let high = max(values.max() ?? 1, secondaryValues.max() ?? 1)
+            axisInfo = ChartMath.axis(min: low, max: high)
+        } else {
+            axisInfo = ChartMath.axis(min: values.min() ?? 0, max: values.max() ?? 1)
+        }
+
+        return ChartLayout(
+            size: size,
+            axisWidth: axisWidth,
+            top: top,
+            plotHeight: max(size.height - top - bottom, 1),
+            pad: pad,
+            spacing: spacing,
+            visibleWidth: visibleWidth,
+            contentWidth: contentWidth,
+            lower: axisInfo.lower,
+            upper: axisInfo.upper,
+            ticks: axisInfo.ticks
+        )
     }
 
     var body: some View {
-        VStack(spacing: 4) {
-            GeometryReader { geo in
-                let size = geo.size
-                let topInset: CGFloat = showsExtremeLabels ? 16 : 6
-                let bottomInset: CGFloat = showsExtremeLabels ? 16 : 6
-                let rect = CGRect(
-                    x: 2,
-                    y: topInset,
-                    width: max(size.width - 4, 1),
-                    height: max(size.height - topInset - bottomInset, 1)
-                )
-                let points = ChartMath.points(values: values, in: rect, minValue: range.min, maxValue: range.max)
-                let formatter = valueFormatter ?? { String(format: "%.0f", $0) }
-
-                ZStack(alignment: .topLeading) {
-                    ForEach(0..<3, id: \.self) { index in
-                        Path { path in
-                            let y = rect.minY + rect.height * CGFloat(index) / 2
-                            path.move(to: CGPoint(x: rect.minX, y: y))
-                            path.addLine(to: CGPoint(x: rect.maxX, y: y))
-                        }
-                        .stroke(Color.primary.opacity(0.06), lineWidth: 0.8)
+        GeometryReader { geo in
+            let layout = makeLayout(size: geo.size)
+            ZStack(alignment: .topLeading) {
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        plotContent(layout)
+                            .frame(width: layout.contentWidth, height: layout.size.height, alignment: .topLeading)
                     }
+                    .frame(width: layout.visibleWidth, height: layout.size.height)
+                    .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                        geometry.contentOffset.x
+                    } action: { _, newValue in
+                        scrollX = newValue
+                    }
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.viewport))
+                            .onChanged { gesture in
+                                guard !values.isEmpty else { return }
+                                isScrubbing = true
+                                let contentX = gesture.location.x - layout.axisWidth + max(scrollX, 0) - layout.pad
+                                let raw = Int((contentX / layout.spacing).rounded())
+                                let clamped = min(max(raw, 0), max(values.count - 1, 0))
+                                if clamped != selectedIndex {
+                                    selectedIndex = clamped
+                                }
+                            }
+                            .onEnded { _ in
+                                isScrubbing = false
+                            }
+                    )
+                    .onChange(of: selectedIndex) { _, newValue in
+                        guard !isScrubbing, let newValue, newValue >= 0, newValue < values.count else { return }
+                        withAnimation(.easeInOut(duration: 0.25)) {
+                            proxy.scrollTo(newValue, anchor: .center)
+                        }
+                    }
+                    .task {
+                        guard let initialIndex, initialIndex > 0, initialIndex < values.count else { return }
+                        try? await Task.sleep(for: .milliseconds(200))
+                        proxy.scrollTo(initialIndex, anchor: .center)
+                    }
+                }
+                .frame(width: layout.visibleWidth, height: layout.size.height)
+                .padding(.leading, layout.axisWidth)
 
-                    if points.count > 1 {
-                        ChartMath.areaPath(points, baseline: rect.maxY)
+                selectionOverlay(layout)
+            }
+            .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
+            .coordinateSpace(.named(Self.viewport))
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(hasSecondary ? "最高最低温度趋势曲线" : "可滑动趋势曲线")
+        .accessibilityHint("左右滑动曲线，按住可查看每个数据点")
+        .accessibilityValue(selectedAccessibilityValue)
+    }
+
+    // MARK: - 可滚动的曲线内容
+
+    @ViewBuilder
+    private func plotContent(_ layout: ChartLayout) -> some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(Array(layout.ticks.enumerated()), id: \.offset) { _, tick in
+                Path { path in
+                    let y = layout.y(tick)
+                    path.move(to: CGPoint(x: 0, y: y))
+                    path.addLine(to: CGPoint(x: layout.contentWidth, y: y))
+                }
+                .stroke(Color.primary.opacity(0.07), lineWidth: 0.8)
+            }
+
+            if barMode {
+                ForEach(Array(values.enumerated()), id: \.offset) { index, value in
+                    let barHeight = max(layout.baseline - layout.y(value), value > 0 ? 2 : 1.5)
+                    let barWidth = max(min(layout.spacing * 0.55, 14), 1.5)
+                    RoundedRectangle(cornerRadius: min(barWidth / 2, 3), style: .continuous)
+                        .fill(tint.opacity(value > 0 ? 0.8 : 0.16))
+                        .frame(width: barWidth, height: barHeight)
+                        .position(x: layout.x(index), y: layout.baseline - barHeight / 2)
+                }
+            } else {
+                let points = values.enumerated().map { CGPoint(x: layout.x($0.offset), y: layout.y($0.element)) }
+                if hasSecondary, let secondaryValues {
+                    let secondaryPoints = secondaryValues.enumerated().map { CGPoint(x: layout.x($0.offset), y: layout.y($0.element)) }
+                    ChartMath.bandPath(upper: points, lower: secondaryPoints)
+                        .fill(
+                            LinearGradient(
+                                colors: [tint.opacity(0.14), secondaryTint.opacity(0.12)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                    ChartMath.smoothPath(secondaryPoints)
+                        .stroke(secondaryTint, style: StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
+                }
+                if points.count > 1 {
+                    if !hasSecondary {
+                        ChartMath.areaPath(points, baseline: layout.baseline)
                             .fill(
                                 LinearGradient(
-                                    colors: [tint.opacity(0.28), tint.opacity(0.02)],
+                                    colors: [tint.opacity(0.26), tint.opacity(0.02)],
                                     startPoint: .top,
                                     endPoint: .bottom
                                 )
                             )
-                        ChartMath.smoothPath(points)
-                            .stroke(tint, style: StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
-                    } else if let point = points.first {
-                        Circle()
-                            .fill(tint)
-                            .frame(width: 6, height: 6)
-                            .position(point)
                     }
-
-                    if showsExtremeLabels, values.count > 1,
-                       let maxIndex = values.indices.max(by: { values[$0] < values[$1] }),
-                       let minIndex = values.indices.min(by: { values[$0] < values[$1] }),
-                       maxIndex != minIndex {
-                        Text(formatter(values[maxIndex]))
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.primary)
-                            .monospacedDigit()
-                            .position(
-                                x: clampX(points[maxIndex].x, width: size.width),
-                                y: max(points[maxIndex].y - 10, 6)
-                            )
-                        Text(formatter(values[minIndex]))
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.primary)
-                            .monospacedDigit()
-                            .position(
-                                x: clampX(points[minIndex].x, width: size.width),
-                                y: min(points[minIndex].y + 10, size.height - 4)
-                            )
-                    }
-                }
-                .frame(width: size.width, height: size.height, alignment: .topLeading)
-            }
-            .frame(height: chartHeight)
-
-            if !labels.isEmpty {
-                GeometryReader { geo in
-                    let width = geo.size.width
-                    ForEach(labels) { label in
-                        let ratio = values.count > 1 ? CGFloat(label.index) / CGFloat(values.count - 1) : 0.5
-                        Text(label.text)
-                            .font(.caption2)
-                            .foregroundStyle(CYTheme.secondaryText)
-                            .position(x: clampX(2 + (width - 4) * ratio, width: width, margin: 16), y: 7)
-                    }
-                }
-                .frame(height: 14)
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("趋势曲线")
-    }
-}
-
-/// 可按住左右滑动选中的大号曲线/柱状图：全区域命中 + 高优先级拖拽 + 跟随气泡读数。
-struct InteractiveLineChart: View {
-    let values: [Double]
-    let labels: [ChartLabel]
-    var tint: Color = CYTheme.accent
-    var barMode: Bool = false
-    var valueFormatter: (Double) -> String
-    var showsBubble: Bool = true
-    var leadingInset: CGFloat = 46
-    var bubbleTitle: ((Int) -> String)? = nil
-    @Binding var selectedIndex: Int?
-
-    private var range: (min: Double, max: Double) {
-        if barMode {
-            let high = max(values.max() ?? 0, 0.2)
-            return (0, high * 1.15)
-        }
-        return ChartMath.niceRange(values)
-    }
-
-    var body: some View {
-        GeometryReader { geo in
-            let size = geo.size
-            let leading = leadingInset
-            let trailing: CGFloat = 10
-            let top: CGFloat = showsBubble ? 40 : 14
-            let bottom: CGFloat = 24
-            let plot = CGRect(
-                x: leading,
-                y: top,
-                width: max(size.width - leading - trailing, 1),
-                height: max(size.height - top - bottom, 1)
-            )
-            let points = ChartMath.points(values: values, in: plot, minValue: range.min, maxValue: range.max)
-
-            ZStack(alignment: .topLeading) {
-                ForEach(0..<3, id: \.self) { index in
-                    let ratio = CGFloat(index) / 2
-                    let y = plot.minY + plot.height * ratio
-                    Path { path in
-                        path.move(to: CGPoint(x: plot.minX, y: y))
-                        path.addLine(to: CGPoint(x: plot.maxX, y: y))
-                    }
-                    .stroke(
-                        Color.primary.opacity(0.08),
-                        style: StrokeStyle(lineWidth: 0.8, dash: index == 2 ? [2, 3] : [])
-                    )
-                    let value = range.max - (range.max - range.min) * Double(ratio)
-                    Text(valueFormatter(value))
-                        .font(.caption2)
-                        .foregroundStyle(CYTheme.secondaryText)
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .frame(width: leading - 8, alignment: .trailing)
-                        .position(x: (leading - 8) / 2, y: y)
-                }
-
-                if barMode {
-                    ForEach(Array(values.enumerated()), id: \.offset) { index, value in
-                        let point = points[index]
-                        let barHeight = max(plot.maxY - point.y, value > 0 ? 2 : 1.5)
-                        let barWidth = max(min(plot.width / CGFloat(max(values.count, 1)) * 0.55, 14), 2)
-                        RoundedRectangle(cornerRadius: 3, style: .continuous)
-                            .fill(tint.opacity(value > 0 ? 0.78 : 0.16))
-                            .frame(width: barWidth, height: barHeight)
-                            .position(x: point.x, y: plot.maxY - barHeight / 2)
-                    }
-                } else if points.count > 1 {
-                    ChartMath.areaPath(points, baseline: plot.maxY)
-                        .fill(
-                            LinearGradient(
-                                colors: [tint.opacity(0.26), tint.opacity(0.02)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
                     ChartMath.smoothPath(points)
                         .stroke(tint, style: StrokeStyle(lineWidth: 2.6, lineCap: .round, lineJoin: .round))
                 } else if let point = points.first {
-                    Circle().fill(tint).frame(width: 6, height: 6).position(point)
+                    Circle()
+                        .fill(tint)
+                        .frame(width: 6, height: 6)
+                        .position(point)
                 }
+            }
 
-                ForEach(labels) { label in
-                    if label.index >= 0 && label.index < points.count {
-                        Text(label.text)
-                            .font(.caption2)
-                            .foregroundStyle(CYTheme.secondaryText)
-                            .position(
-                                x: clampX(points[label.index].x, width: size.width, margin: 16),
-                                y: size.height - 8
-                            )
-                    }
+            ForEach(labels) { label in
+                if label.index >= 0, label.index < values.count {
+                    Text(label.text)
+                        .font(.caption2)
+                        .foregroundStyle(CYTheme.secondaryText)
+                        .fixedSize()
+                        .position(
+                            x: min(max(layout.x(label.index), 18), max(layout.contentWidth - 18, 18)),
+                            y: layout.size.height - 8
+                        )
                 }
+            }
 
-                if let selectedIndex, selectedIndex >= 0, selectedIndex < points.count {
-                    let point = points[selectedIndex]
+            ForEach(0..<values.count, id: \.self) { index in
+                Color.clear
+                    .frame(width: 1, height: 1)
+                    .position(x: layout.x(index), y: 0)
+                    .id(index)
+            }
+        }
+    }
+
+    // MARK: - 固定的纵轴刻度与选中指示
+
+    @ViewBuilder
+    private func selectionOverlay(_ layout: ChartLayout) -> some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(Array(layout.ticks.enumerated()), id: \.offset) { _, tick in
+                Text(valueFormatter(tick))
+                    .font(.caption2)
+                    .foregroundStyle(CYTheme.secondaryText)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .frame(width: max(layout.axisWidth - 6, 10), alignment: .trailing)
+                    .position(x: max(layout.axisWidth - 6, 10) / 2, y: layout.y(tick))
+            }
+
+            if let selectedIndex, selectedIndex >= 0, selectedIndex < values.count {
+                let screenX = layout.axisWidth + layout.x(selectedIndex) - max(scrollX, 0)
+                if screenX >= layout.axisWidth - 1, screenX <= layout.size.width + 1 {
                     Path { path in
-                        path.move(to: CGPoint(x: point.x, y: plot.minY))
-                        path.addLine(to: CGPoint(x: point.x, y: plot.maxY))
+                        path.move(to: CGPoint(x: screenX, y: layout.top))
+                        path.addLine(to: CGPoint(x: screenX, y: layout.baseline))
                     }
                     .stroke(Color.primary.opacity(0.28), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
 
-                    if !barMode {
+                    if barMode {
+                        Circle()
+                            .fill(tint)
+                            .frame(width: 5, height: 5)
+                            .position(x: screenX, y: layout.baseline - 2)
+                    } else {
                         Circle()
                             .fill(CYTheme.cardBackground)
                             .frame(width: 13, height: 13)
                             .overlay(Circle().stroke(tint, lineWidth: 3))
-                            .position(point)
-                    } else {
-                        Circle()
-                            .fill(tint)
-                            .frame(width: 5, height: 5)
-                            .position(x: point.x, y: max(point.y, plot.maxY - 2))
+                            .position(x: screenX, y: layout.y(values[selectedIndex]))
+                        if hasSecondary, let secondaryValues {
+                            Circle()
+                                .fill(CYTheme.cardBackground)
+                                .frame(width: 13, height: 13)
+                                .overlay(Circle().stroke(secondaryTint, lineWidth: 3))
+                                .position(x: screenX, y: layout.y(secondaryValues[selectedIndex]))
+                        }
                     }
 
-                    if showsBubble && selectedIndex < values.count {
-                        let rawTitle = bubbleTitle?(selectedIndex)
-                        let valueText = valueFormatter(values[selectedIndex])
-                        let bubble = rawTitle.map { "\($0) · \(valueText)" } ?? valueText
-                        Text(bubble)
+                    if showsBubble {
+                        let text = bubbleText(selectedIndex)
+                        let half = bubbleWidth(text) / 2
+                        Text(text)
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(.white)
                             .monospacedDigit()
                             .lineLimit(1)
                             .fixedSize()
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(Capsule().fill(tint))
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 5)
+                            .background(Capsule().fill(Color.black.opacity(0.78)))
+                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
                             .position(
-                                x: clampX(point.x, width: size.width, margin: min(80, size.width * 0.3)),
-                                y: 15
+                                x: min(max(screenX, half + 2), max(layout.size.width - half - 2, half + 2)),
+                                y: 16
                             )
                     }
                 }
             }
-            .frame(width: size.width, height: size.height, alignment: .topLeading)
-            .contentShape(Rectangle())
-            .highPriorityGesture(
-                DragGesture(minimumDistance: 0, coordinateSpace: .local)
-                    .onChanged { gesture in
-                        guard !values.isEmpty else { return }
-                        let plotWidth = max(plot.width, 1)
-                        let ratio = min(max((gesture.location.x - plot.minX) / plotWidth, 0), 1)
-                        let raw = Int((ratio * CGFloat(max(values.count - 1, 1))).rounded())
-                        let clamped = min(max(raw, 0), max(values.count - 1, 0))
-                        if clamped != selectedIndex {
-                            selectedIndex = clamped
-                        }
-                    }
-            )
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("可拖动趋势曲线")
-        .accessibilityHint("按住图表并左右滑动，查看每个时间点的数值")
-        .accessibilityValue(selectedAccessibilityValue)
+        .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
+        .allowsHitTesting(false)
+    }
+
+    // MARK: - 文本
+
+    private func bubbleText(_ index: Int) -> String {
+        var text = valueFormatter(values[index])
+        if let title = bubbleTitle?(index), !title.isEmpty {
+            text = "\(title) · \(text)"
+        }
+        if let extra = bubbleExtra?(index), !extra.isEmpty {
+            text = "\(text) · \(extra)"
+        }
+        return text
+    }
+
+    /// 气泡宽度估算，只用于把气泡夹在可视范围内。
+    private func bubbleWidth(_ text: String) -> CGFloat {
+        var width: CGFloat = 20
+        for scalar in text.unicodeScalars {
+            width += scalar.value > 0x2E80 ? 11.4 : 6.6
+        }
+        return width
     }
 
     private var selectedAccessibilityValue: String {
         guard let selectedIndex, selectedIndex >= 0, selectedIndex < values.count else { return "" }
-        return valueFormatter(values[selectedIndex])
-    }
-}
-
-/// 逐日最高/最低温度双曲线图，支持按住滑动并显示选中日期气泡。
-struct DailyTrendChart: View {
-    let highs: [Double]
-    let lows: [Double]
-    let labels: [ChartLabel]
-    var valueFormatter: (Double) -> String
-    var bubbleText: ((Int) -> String)? = nil
-    @Binding var selectedIndex: Int?
-
-    private var range: (min: Double, max: Double) {
-        ChartMath.niceRange(highs + lows)
-    }
-
-    var body: some View {
-        GeometryReader { geo in
-            let size = geo.size
-            let leading: CGFloat = 40
-            let trailing: CGFloat = 10
-            let top: CGFloat = bubbleText != nil ? 40 : 12
-            let bottom: CGFloat = 22
-            let plot = CGRect(
-                x: leading,
-                y: top,
-                width: max(size.width - leading - trailing, 1),
-                height: max(size.height - top - bottom, 1)
-            )
-            let highPoints = ChartMath.points(values: highs, in: plot, minValue: range.min, maxValue: range.max)
-            let lowPoints = ChartMath.points(values: lows, in: plot, minValue: range.min, maxValue: range.max)
-            let highColor = Color(red: 0.99, green: 0.62, blue: 0.18)
-            let lowColor = Color(red: 0.29, green: 0.56, blue: 0.98)
-
-            ZStack(alignment: .topLeading) {
-                ForEach(0..<3, id: \.self) { index in
-                    let ratio = CGFloat(index) / 2
-                    let y = plot.minY + plot.height * ratio
-                    Path { path in
-                        path.move(to: CGPoint(x: plot.minX, y: y))
-                        path.addLine(to: CGPoint(x: plot.maxX, y: y))
-                    }
-                    .stroke(Color.primary.opacity(0.07), lineWidth: 0.8)
-                    let value = range.max - (range.max - range.min) * Double(ratio)
-                    Text(valueFormatter(value))
-                        .font(.caption2)
-                        .foregroundStyle(CYTheme.secondaryText)
-                        .monospacedDigit()
-                        .frame(width: leading - 8, alignment: .trailing)
-                        .position(x: (leading - 8) / 2, y: y)
-                }
-
-                if highPoints.count > 1 && lowPoints.count == highPoints.count {
-                    ChartMath.bandPath(highPoints, lower: lowPoints)
-                        .fill(
-                            LinearGradient(
-                                colors: [highColor.opacity(0.12), lowColor.opacity(0.10)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                    ChartMath.smoothPath(highPoints)
-                        .stroke(highColor, style: StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
-                    ChartMath.smoothPath(lowPoints)
-                        .stroke(lowColor, style: StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
-
-                    ForEach(Array(highPoints.enumerated()), id: \.offset) { index, point in
-                        if selectedIndex == index || index == 0 || index == highPoints.count - 1 {
-                            Circle()
-                                .fill(highColor)
-                                .frame(width: 6, height: 6)
-                                .position(point)
-                        }
-                    }
-                    ForEach(Array(lowPoints.enumerated()), id: \.offset) { index, point in
-                        if selectedIndex == index || index == 0 || index == lowPoints.count - 1 {
-                            Circle()
-                                .fill(lowColor)
-                                .frame(width: 6, height: 6)
-                                .position(point)
-                        }
-                    }
-                }
-
-                ForEach(labels) { label in
-                    if label.index >= 0 && label.index < highPoints.count {
-                        Text(label.text)
-                            .font(.caption2)
-                            .foregroundStyle(CYTheme.secondaryText)
-                            .position(
-                                x: clampX(highPoints[label.index].x, width: size.width, margin: 14),
-                                y: size.height - 7
-                            )
-                    }
-                }
-
-                if let selectedIndex, selectedIndex >= 0, selectedIndex < highPoints.count {
-                    let high = highPoints[selectedIndex]
-                    let low = lowPoints[selectedIndex]
-                    Path { path in
-                        path.move(to: CGPoint(x: high.x, y: plot.minY))
-                        path.addLine(to: CGPoint(x: high.x, y: plot.maxY))
-                    }
-                    .stroke(Color.primary.opacity(0.25), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                    Circle().fill(highColor).frame(width: 9, height: 9).position(high)
-                    Circle().fill(lowColor).frame(width: 9, height: 9).position(low)
-
-                    if let bubbleText {
-                        Text(bubbleText(selectedIndex))
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .monospacedDigit()
-                            .lineLimit(1)
-                            .fixedSize()
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(Capsule().fill(Color.primary.opacity(0.82)))
-                            .position(
-                                x: clampX(high.x, width: size.width, margin: min(82, size.width * 0.3)),
-                                y: 15
-                            )
-                    }
-                }
-            }
-            .frame(width: size.width, height: size.height, alignment: .topLeading)
-            .contentShape(Rectangle())
-            .highPriorityGesture(
-                DragGesture(minimumDistance: 0, coordinateSpace: .local)
-                    .onChanged { gesture in
-                        guard !highs.isEmpty else { return }
-                        let plotWidth = max(plot.width, 1)
-                        let ratio = min(max((gesture.location.x - plot.minX) / plotWidth, 0), 1)
-                        let raw = Int((ratio * CGFloat(max(highs.count - 1, 1))).rounded())
-                        let clamped = min(max(raw, 0), max(highs.count - 1, 0))
-                        if clamped != selectedIndex {
-                            selectedIndex = clamped
-                        }
-                    }
-            )
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("最高最低温度趋势曲线")
-        .accessibilityHint("按住图表并左右滑动，查看任意一天的高低温")
-        .accessibilityValue(selectedTrendValue)
-    }
-
-    private var selectedTrendValue: String {
-        guard let selectedIndex, selectedIndex >= 0, selectedIndex < highs.count else { return "" }
-        if let bubbleText {
-            return bubbleText(selectedIndex)
-        }
-        return "\(valueFormatter(highs[selectedIndex])) / \(valueFormatter(lows[selectedIndex]))"
+        return bubbleText(selectedIndex)
     }
 }

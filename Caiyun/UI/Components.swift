@@ -31,7 +31,8 @@ struct MetricTile: View {
             }
         }
         .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // 固定最小高度，保证同一行里带副标题与不带副标题的指标砖等高。
+        .frame(maxWidth: .infinity, minHeight: 86, alignment: .topLeading)
         .background(CYTheme.tileBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(title) \(value) \(detail ?? "")")

@@ -59,12 +59,29 @@ struct HomeView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button {
+                        // 轻点进入城市管理；长按弹出已保存城市，快速切换。
+                        Menu {
+                            Section("快速切换城市") {
+                                ForEach(store.cities) { city in
+                                    Button {
+                                        store.select(city)
+                                    } label: {
+                                        Label(city.name, systemImage: city.id == store.selectedCityID ? "checkmark" : "")
+                                    }
+                                }
+                            }
+                            Button {
+                                showCities = true
+                            } label: {
+                                Label("管理城市…", systemImage: "slider.horizontal.3")
+                            }
+                        } primaryAction: {
                             showCities = true
                         } label: {
                             Image(systemName: "list.bullet")
                         }
                         .accessibilityLabel("城市管理")
+                        .accessibilityHint("轻点打开城市管理，长按快速切换已保存的城市")
                     }
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         Button {
@@ -162,7 +179,7 @@ struct HomeView: View {
             DailyTrendCard(daily: result.daily)
                 .id(section.rawValue)
         case .daily:
-            DailyCard(daily: result.daily, cityName: store.selectedCity?.name)
+            DailyCard(daily: result.daily, cityName: store.selectedCity?.name, currentTemperature: result.realtime?.temperature)
                 .id(section.rawValue)
         case .sun:
             SunCard(daily: result.daily, cityName: store.selectedCity?.name)

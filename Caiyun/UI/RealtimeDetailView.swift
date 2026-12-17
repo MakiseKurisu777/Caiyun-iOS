@@ -120,11 +120,12 @@ struct RealtimeDetailView: View {
                     }
                 }
                 Spacer(minLength: 8)
-                Image(systemName: SkyconStyle.symbol(realtime?.skycon))
-                    .symbolRenderingMode(.hierarchical)
-                    .font(.system(size: 60, weight: .regular))
-                    .foregroundStyle(SkyconStyle.tint(realtime?.skycon))
-                    .accessibilityHidden(true)
+                WeatherIcon(
+                    code: realtime?.skycon,
+                    isNight: SkyconStyle.isNightNow(),
+                    size: 66
+                )
+                .accessibilityHidden(true)
             }
             if let address, !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Label(address, systemImage: "mappin.and.ellipse")

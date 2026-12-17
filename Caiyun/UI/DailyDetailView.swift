@@ -44,10 +44,7 @@ struct DailyDetailView: View {
                         .foregroundStyle(CYTheme.secondaryText)
                 }
                 Spacer(minLength: 8)
-                Image(systemName: SkyconStyle.symbol(day.skycon))
-                    .symbolRenderingMode(.hierarchical)
-                    .font(.system(size: 48, weight: .regular))
-                    .foregroundStyle(SkyconStyle.tint(day.skycon))
+                WeatherIcon(code: day.skycon, size: 56)
                     .accessibilityHidden(true)
             }
 

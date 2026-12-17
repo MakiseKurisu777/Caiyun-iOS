@@ -9,8 +9,9 @@ struct HourlyCard: View {
     @State private var showDetail = false
     @State private var selectedIndex: Int? = 0
 
+    /// 卡片内可滑动查看 48 小时；首屏仍是一屏 24 小时，与原来一致。
     private var points: [HourlyPoint] {
-        Array((hourly?.hourlyPoints ?? []).prefix(24))
+        Array((hourly?.hourlyPoints ?? []).prefix(48))
     }
 
     private var chartValues: [Double] {
@@ -26,14 +27,16 @@ struct HourlyCard: View {
     private var chartLabels: [ChartLabel] {
         guard !points.isEmpty else { return [] }
         return stride(from: 0, to: points.count, by: 6).map { index in
-            ChartLabel(index: index, text: index == 0 ? "现在" : points[index].shortHour)
+            let text: String
+            if index == 0 {
+                text = "现在"
+            } else if points[index].hour == 0 {
+                text = points[index].shortDate
+            } else {
+                text = points[index].shortHour
+            }
+            return ChartLabel(index: index, text: text)
         }
-    }
-
-    private var selectedPoint: HourlyPoint? {
-        guard !points.isEmpty else { return nil }
-        let index = min(max(selectedIndex ?? 0, 0), points.count - 1)
-        return points[index]
     }
 
     private var enabledFields: [HourlyCardField] {
@@ -42,7 +45,7 @@ struct HourlyCard: View {
 
     var body: some View {
         if !points.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 6) {
                     SectionTitle(title: "逐小时预报", systemImage: "clock")
                     Spacer()
@@ -52,20 +55,13 @@ struct HourlyCard: View {
                     .accessibilityLabel("查看逐小时趋势与详情")
 
                     Menu {
-                        Button {
-                            showDetail = true
-                        } label: {
-                            Label("打开趋势与详情", systemImage: "chart.xyaxis.line")
-                        }
-                        Divider()
-                        ForEach(HourlyCardField.allCases) { field in
-                            Button {
-                                settings.setHourlyField(field, enabled: !settings.hourlyFields.contains(field))
-                            } label: {
-                                Label(
-                                    field.title,
-                                    systemImage: settings.hourlyFields.contains(field) ? "checkmark.circle.fill" : "circle"
-                                )
+                        Section("显示内容") {
+                            ForEach(HourlyCardField.allCases) { field in
+                                Button {
+                                    settings.setHourlyField(field, enabled: !settings.hourlyFields.contains(field))
+                                } label: {
+                                    Label(field.title, systemImage: settings.hourlyFields.contains(field) ? "checkmark" : "")
+                                }
                             }
                         }
                     } label: {
@@ -78,55 +74,42 @@ struct HourlyCard: View {
                     .accessibilityLabel("自定义逐小时预报显示内容")
                 }
 
-                if let selectedPoint {
-                    HStack(spacing: 6) {
-                        Image(systemName: SkyconStyle.symbol(selectedPoint.skycon))
-                            .symbolRenderingMode(.hierarchical)
-                            .foregroundStyle(SkyconStyle.tint(selectedPoint.skycon))
-                        Text(selectedPoint.detailTime)
-                            .font(.caption.weight(.semibold))
-                            .monospacedDigit()
-                        Text(SkyconStyle.name(selectedPoint.skycon))
-                            .font(.caption)
-                            .foregroundStyle(CYTheme.secondaryText)
-                        Spacer(minLength: 4)
-                        Text(settings.temperature(selectedPoint.temperature))
-                            .font(.subheadline.weight(.semibold))
-                            .monospacedDigit()
-                        if let probability = selectedPoint.precipitationProbability, probability > 0 {
-                            Text("\(Int(probability.rounded()))%")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.blue)
-                                .monospacedDigit()
-                        }
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(CYTheme.tileBackground, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                }
-
-                InteractiveLineChart(
+                ScrollableTrendChart(
                     values: chartValues,
                     labels: chartLabels,
                     tint: Color(red: 0.99, green: 0.58, blue: 0.18),
+                    visibleCount: 24,
+                    axisWidth: 34,
                     valueFormatter: { "\(Int($0.rounded()))°" },
                     showsBubble: true,
-                    leadingInset: 34,
                     bubbleTitle: { index in
                         guard index >= 0, index < points.count else { return "" }
-                        return points[index].detailTime
+                        return "\(points[index].detailTime) \(SkyconStyle.name(points[index].skycon))"
+                    },
+                    bubbleExtra: { index in
+                        guard index >= 0, index < points.count,
+                              let probability = points[index].precipitationProbability, probability > 0 else { return "" }
+                        return "\(Int(probability.rounded()))%"
                     },
                     selectedIndex: $selectedIndex
                 )
-                .frame(height: 190)
+                .frame(height: 196)
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(points) { point in
-                            hourColumn(point)
+                ScrollViewReader { columnProxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(points) { point in
+                                hourColumn(point)
+                            }
+                        }
+                        .padding(.horizontal, 2)
+                    }
+                    .onChange(of: selectedIndex) { _, newValue in
+                        guard let newValue, newValue >= 0, newValue < points.count else { return }
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            columnProxy.scrollTo(newValue, anchor: .center)
                         }
                     }
-                    .padding(.horizontal, 2)
                 }
             }
             .cyCard()
@@ -151,15 +134,16 @@ struct HourlyCard: View {
             }
         } label: {
             VStack(spacing: 5) {
-                Text(point.timeLabel)
+                Text(columnTime(point))
                     .font(.caption.weight(.medium))
                     .foregroundStyle(CYTheme.secondaryText)
                     .lineLimit(1)
-                Image(systemName: SkyconStyle.symbol(point.skycon))
-                    .symbolRenderingMode(.hierarchical)
-                    .font(.title3)
-                    .foregroundStyle(SkyconStyle.tint(point.skycon))
-                    .frame(height: 26)
+                WeatherIcon(
+                    code: point.skycon,
+                    isNight: SkyconStyle.isNight(datetime: point.datetime),
+                    size: 26
+                )
+                .frame(height: 26)
                 Text(settings.temperature(point.temperature))
                     .font(.body.weight(.semibold))
                     .monospacedDigit()
@@ -186,6 +170,12 @@ struct HourlyCard: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(point.detailTime) \(SkyconStyle.name(point.skycon)) \(settings.temperature(point.temperature))")
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func columnTime(_ point: HourlyPoint) -> String {
+        if point.id == 0 { return "现在" }
+        if point.hour == 0 { return point.shortDate }
+        return point.timeLabel
     }
 
     private func fieldLine(_ point: HourlyPoint, field: HourlyCardField) -> (text: String, color: Color) {

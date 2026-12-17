@@ -76,11 +76,12 @@ struct HeaderBlock: View {
                         }
                     }
                     Spacer(minLength: 0)
-                    Image(systemName: SkyconStyle.symbol(realtime?.skycon))
-                        .symbolRenderingMode(.hierarchical)
-                        .font(.system(size: 78, weight: .regular))
-                        .foregroundStyle(SkyconStyle.tint(realtime?.skycon))
-                        .accessibilityHidden(true)
+                    WeatherIcon(
+                        code: realtime?.skycon,
+                        isNight: SkyconStyle.isNightNow(),
+                        size: 84
+                    )
+                    .accessibilityHidden(true)
                 }
                 .contentShape(Rectangle())
             }

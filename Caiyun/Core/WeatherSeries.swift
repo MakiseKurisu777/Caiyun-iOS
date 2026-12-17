@@ -20,6 +20,15 @@ struct HourlyPoint: Identifiable, Equatable {
     var timeLabel: String { id == 0 ? "现在" : CYFormat.hourLabel(datetime) }
     var shortHour: String { CYFormat.hourShort(datetime) }
     var detailTime: String { CYFormat.hourDateTime(datetime) }
+    var shortDate: String { CYFormat.shortDate(datetime) }
+
+    /// 接口时间形如 "2026-12-18T00:00"，取其中的小时。
+    var hour: Int? {
+        guard let separator = datetime.firstIndex(of: "T") else { return nil }
+        let tail = datetime[datetime.index(after: separator)...]
+        guard tail.count >= 2 else { return nil }
+        return Int(tail.prefix(2))
+    }
 }
 
 extension CYHourly {

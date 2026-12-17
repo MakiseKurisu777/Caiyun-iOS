@@ -6,12 +6,8 @@ struct DailyTrendCard: View {
     @State private var selectedIndex: Int? = 0
     @State private var showAll = false
 
-    private var allPoints: [DailyPoint] {
-        daily?.dailyPoints(limit: 15) ?? []
-    }
-
     private var points: [DailyPoint] {
-        showAll ? allPoints : Array(allPoints.prefix(7))
+        daily?.dailyPoints(limit: 15) ?? []
     }
 
     private var highs: [Double] {
@@ -24,26 +20,15 @@ struct DailyTrendCard: View {
 
     private var chartLabels: [ChartLabel] {
         guard !points.isEmpty else { return [] }
-        var result: [ChartLabel] = []
-        var index = 0
-        while index < points.count {
-            result.append(ChartLabel(index: index, text: points[index].shortDate))
-            index += points.count > 9 ? 2 : 1
+        let step = showAll ? 2 : 1
+        return stride(from: 0, to: points.count, by: step).map { index in
+            ChartLabel(index: index, text: points[index].shortDate)
         }
-        return result
-    }
-
-    private var selectedPoint: DailyPoint? {
-        guard !points.isEmpty else { return nil }
-        if let selectedIndex, selectedIndex >= 0, selectedIndex < points.count {
-            return points[selectedIndex]
-        }
-        return points.first
     }
 
     var body: some View {
         if !points.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
                     SectionTitle(title: showAll ? "15 天温度趋势" : "7 天温度趋势", systemImage: "chart.xyaxis.line")
                     Spacer()
@@ -51,51 +36,36 @@ struct DailyTrendCard: View {
                     legend(color: Color(red: 0.29, green: 0.56, blue: 0.98), text: "最低")
                 }
 
-                if let point = selectedPoint {
-                    HStack(spacing: 6) {
-                        Text("\(point.label) \(point.shortDate)")
-                            .font(.subheadline.weight(.medium))
-                        Spacer(minLength: 4)
-                        Text("最高 \(settings.temperature(point.max))")
-                            .foregroundStyle(Color(red: 0.9, green: 0.5, blue: 0.1))
-                        Text("·")
-                            .foregroundStyle(CYTheme.tertiaryText)
-                        Text("最低 \(settings.temperature(point.min))")
-                            .foregroundStyle(Color(red: 0.22, green: 0.48, blue: 0.9))
-                    }
-                    .font(.footnote)
-                    .monospacedDigit()
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(CYTheme.tileBackground, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                }
-
-                DailyTrendChart(
-                    highs: highs,
-                    lows: lows,
+                ScrollableTrendChart(
+                    values: highs,
+                    secondaryValues: lows,
                     labels: chartLabels,
+                    tint: Color(red: 0.99, green: 0.62, blue: 0.18),
+                    secondaryTint: Color(red: 0.29, green: 0.56, blue: 0.98),
+                    visibleCount: showAll ? 15 : 7,
+                    axisWidth: 34,
                     valueFormatter: { "\(Int($0.rounded()))°" },
-                    bubbleText: { index in
+                    showsBubble: true,
+                    bubbleTitle: { index in
                         guard index >= 0, index < points.count else { return "" }
                         let point = points[index]
-                        return "\(point.label) \(point.shortDate)  高 \(settings.temperature(point.max)) 低 \(settings.temperature(point.min))"
+                        return "\(point.label) \(point.shortDate) 高 \(settings.temperature(point.max)) 低 \(settings.temperature(point.min))"
                     },
+                    initialIndex: selectedIndex,
                     selectedIndex: $selectedIndex
                 )
+                .id(showAll)
                 .frame(height: 215)
 
                 HStack(spacing: 8) {
-                    Text("单位 \(settings.temperatureUnit.shortTitle) · 按住曲线左右滑动")
+                    Text("单位 \(settings.temperatureUnit.shortTitle) · 左右滑动查看更多日期")
                         .font(.caption2)
                         .foregroundStyle(CYTheme.tertiaryText)
                     Spacer(minLength: 4)
-                    if allPoints.count > 7 {
+                    if points.count > 7 {
                         Button {
                             withAnimation(.easeInOut(duration: 0.2)) {
                                 showAll.toggle()
-                                if let index = selectedIndex, index >= (showAll ? allPoints.count : 7) {
-                                    selectedIndex = max((showAll ? allPoints.count : 7) - 1, 0)
-                                }
                             }
                         } label: {
                             HStack(spacing: 3) {
