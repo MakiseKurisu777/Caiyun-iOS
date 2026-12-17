@@ -117,17 +117,36 @@ final class WeatherStore: ObservableObject {
     }
 
     func deleteCity(_ city: SavedCity) {
-        guard !city.isCurrent, cities.count > 1 else { return }
-        cities.removeAll { $0.id == city.id }
-        if selectedCityID == city.id {
-            if let first = cities.first {
-                select(first)
-            } else {
-                persistCities()
-            }
+        deleteCities([city.id])
+    }
+
+    func deleteCities(_ ids: Set<UUID>) {
+        let deletable = cities.filter { ids.contains($0.id) && !$0.isCurrent }
+        guard !deletable.isEmpty else { return }
+        let remaining = cities.filter { city in !deletable.contains(where: { $0.id == city.id }) }
+        guard !remaining.isEmpty else { return }
+        cities = remaining
+        if let selected = selectedCityID, !remaining.contains(where: { $0.id == selected }) {
+            select(remaining[0])
         } else {
             persistCities()
         }
+    }
+
+    /// 仅调整手动城市的顺序，当前位置始终固定在最前。
+    func moveCities(fromOffsets: IndexSet, toOffset: Int) {
+        var manual = cities.filter { !$0.isCurrent }
+        manual.move(fromOffsets: fromOffsets, toOffset: toOffset)
+        let current = cities.filter { $0.isCurrent }
+        cities = current + manual
+        persistCities()
+    }
+
+    func renameCity(_ city: SavedCity, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let index = cities.firstIndex(where: { $0.id == city.id }) else { return }
+        cities[index].name = trimmed
+        persistCities()
     }
 
     func updateCurrentLocation(latitude: Double, longitude: Double, name: String?) async {

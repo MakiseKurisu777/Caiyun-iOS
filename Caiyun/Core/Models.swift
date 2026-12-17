@@ -189,6 +189,8 @@ struct CYMinutely: Codable {
 struct CYHourlyValue: Codable {
     let datetime: String
     let value: Double
+    /// 降水量数组里附带的降水概率（0-100）。
+    let probability: Double?
 }
 
 struct CYHourlySkycon: Codable {

@@ -3,11 +3,17 @@ import CoreLocation
 import MapKit
 
 struct CitySuggestion: Identifiable, Hashable {
+    enum Kind: Hashable {
+        case city
+        case place
+    }
+
     let id = UUID()
     let name: String
     let subtitle: String?
     let latitude: Double
     let longitude: Double
+    var kind: Kind = .place
 }
 
 struct BuiltinCity {
@@ -87,42 +93,66 @@ enum CityResolver {
         return parts.last
     }
 
-    /// 城市/地点搜索：本地热门城市 + 彩云 v3 地点搜索（失败回退 MapKit），按名称与坐标去重。
+    /// 城市/地点搜索：热门城市 + 彩云 v3 地点搜索（结果缺少城市时回退 MapKit 补充），
+/// 城市级结果优先展示，并按名称与坐标去重。
     static func search(_ query: String) async -> [CitySuggestion] {
         let keyword = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !keyword.isEmpty else { return [] }
 
         var results: [CitySuggestion] = []
-        var seen = Set<String>()
+        var seenKeys = Set<String>()
+
+        func normalizedName(_ name: String) -> String {
+            var text = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            for suffix in ["自治州", "地区", "市", "县"] where text.hasSuffix(suffix) && text.count > suffix.count {
+                text.removeLast(suffix.count)
+                break
+            }
+            return text
+        }
 
         func append(_ item: CitySuggestion) {
             let key = "\(item.name)|\(Int((item.latitude * 100).rounded()))|\(Int((item.longitude * 100).rounded()))"
-            if seen.insert(key).inserted {
-                results.append(item)
+            guard seenKeys.insert(key).inserted else { return }
+            let normalized = normalizedName(item.name)
+            let duplicate = results.contains { existing in
+                normalizedName(existing.name) == normalized
+                    && abs(existing.latitude - item.latitude) < 0.3
+                    && abs(existing.longitude - item.longitude) < 0.3
             }
+            if duplicate { return }
+            results.append(item)
         }
 
         for city in CityCatalog.builtin where city.name.contains(keyword) || keyword.contains(city.name) {
-            append(CitySuggestion(name: city.name, subtitle: "热门城市", latitude: city.latitude, longitude: city.longitude))
+            append(CitySuggestion(name: city.name, subtitle: "热门城市", latitude: city.latitude, longitude: city.longitude, kind: .city))
         }
 
-        var usedCaiyun = false
+        var hasCityResult = !results.isEmpty
         if let places = try? await CaiyunClient.shared.searchPlaces(query: keyword), !places.isEmpty {
-            usedCaiyun = true
-            for place in places {
+            let trimmedKeyword = keyword.replacingOccurrences(of: "市", with: "")
+            let sorted = places.enumerated().sorted { lhs, rhs in
+                cityRank(name: lhs.element.name, keyword: trimmedKeyword) < cityRank(name: rhs.element.name, keyword: trimmedKeyword)
+                    || (cityRank(name: lhs.element.name, keyword: trimmedKeyword) == cityRank(name: rhs.element.name, keyword: trimmedKeyword) && lhs.offset < rhs.offset)
+            }
+            for (_, place) in sorted {
                 let address = place.address?.trimmingCharacters(in: .whitespacesAndNewlines)
                 let subtitle = (address?.isEmpty ?? true) ? nil : address
+                let isCity = isCityLike(place.name)
+                if isCity { hasCityResult = true }
                 append(CitySuggestion(
                     name: place.name,
                     subtitle: subtitle,
                     latitude: place.location.latitude,
-                    longitude: place.location.longitude
+                    longitude: place.location.longitude,
+                    kind: isCity ? .city : .place
                 ))
-                if results.count >= 20 { break }
+                if results.count >= 18 { break }
             }
         }
 
-        if !usedCaiyun {
+        // 彩云地点库以国内 POI 为主：没有城市级结果时（如搜索境外城市），再查 MapKit 补充。
+        if !hasCityResult {
             let request = MKLocalSearch.Request()
             request.naturalLanguageQuery = keyword
             let response: MKLocalSearch.Response? = await withCheckedContinuation { continuation in
@@ -141,11 +171,34 @@ enum CityResolver {
                         .compactMap { $0 }
                         .filter { !$0.isEmpty && $0 != name }
                     let subtitle = subtitleParts.isEmpty ? nil : subtitleParts.joined(separator: " · ")
-                    append(CitySuggestion(name: name, subtitle: subtitle, latitude: coordinate.latitude, longitude: coordinate.longitude))
-                    if results.count >= 20 { break }
+                    let isCity = placemark.locality != nil
+                    append(CitySuggestion(
+                        name: name,
+                        subtitle: subtitle,
+                        latitude: coordinate.latitude,
+                        longitude: coordinate.longitude,
+                        kind: isCity ? .city : .place
+                    ))
+                    if results.count >= 18 { break }
                 }
             }
         }
-        return results
+        return results.sorted { lhs, rhs in
+            if lhs.kind != rhs.kind { return lhs.kind == .city && rhs.kind == .place }
+            return false
+        }
+    }
+
+    private static func isCityLike(_ name: String) -> Bool {
+        ["市", "自治州", "地区", "盟"].contains { name.hasSuffix($0) }
+    }
+
+    private static func cityRank(name: String, keyword: String) -> Int {
+        let normalized = name.replacingOccurrences(of: "市", with: "")
+        if normalized == keyword || name == keyword { return 0 }
+        if normalized.hasPrefix(keyword) && isCityLike(name) { return 1 }
+        if normalized.hasPrefix(keyword) { return 2 }
+        if name.contains(keyword) { return 3 }
+        return 4
     }
 }

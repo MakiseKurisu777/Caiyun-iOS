@@ -43,6 +43,27 @@ enum CYFormat {
         return datetime
     }
 
+    /// 图表横轴用的短时间标签，如 "13时"。
+    static func hourShort(_ datetime: String) -> String {
+        guard let tIndex = datetime.firstIndex(of: "T") else { return datetime }
+        let tail = datetime[datetime.index(after: tIndex)...]
+        guard tail.count >= 2, let hour = Int(tail.prefix(2)) else { return datetime }
+        return "\(hour)时"
+    }
+
+    /// 详情读数用的完整时间，如 "12/18 00:00"。
+    static func hourDateTime(_ datetime: String) -> String {
+        let day = String(datetime.prefix(10))
+        let short = shortDate(day)
+        let tIndex = datetime.firstIndex(of: "T")
+        var time = ""
+        if let tIndex {
+            let tail = datetime[datetime.index(after: tIndex)...]
+            if tail.count >= 5 { time = String(tail.prefix(5)) }
+        }
+        return time.isEmpty ? datetime : "\(short) \(time)"
+    }
+
     static func dayLabel(_ date: String) -> String {
         let dayKey = String(date.prefix(10))
         guard let parsed = dayParser.date(from: dayKey) else { return dayKey }

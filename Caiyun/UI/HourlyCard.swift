@@ -3,71 +3,82 @@ import Foundation
 
 struct HourlyCard: View {
     let hourly: CYHourly?
+    var cityName: String? = nil
 
-    private struct HourItem: Identifiable {
-        let id: Int
-        let time: String
-        let temperature: Double?
-        let skycon: String?
-        let precipitation: Double?
+    @EnvironmentObject private var settings: AppSettings
+    @State private var showDetail = false
+
+    private var points: [HourlyPoint] {
+        Array((hourly?.hourlyPoints ?? []).prefix(24))
     }
 
-    private var items: [HourItem] {
-        guard let hourly else { return [] }
-        let temperatures = hourly.temperature ?? []
-        let skycons = hourly.skycon ?? []
-        let precipitations = hourly.precipitation ?? []
-        let count = min(24, max(temperatures.count, skycons.count))
-        guard count > 0 else { return [] }
-
-        var result: [HourItem] = []
-        for index in 0..<count {
-            let datetime: String
-            if index < temperatures.count {
-                datetime = temperatures[index].datetime
-            } else if index < skycons.count {
-                datetime = skycons[index].datetime
-            } else {
-                datetime = ""
+    private var chartValues: [Double] {
+        var last: Double = 0
+        return points.map { point in
+            if let temperature = point.temperature {
+                last = settings.temperatureNumber(temperature)
             }
-            let temp = index < temperatures.count ? temperatures[index].value : nil
-            let sky = index < skycons.count ? skycons[index].value : nil
-            let precip = index < precipitations.count ? precipitations[index].value : nil
-            result.append(
-                HourItem(
-                    id: index,
-                    time: CYFormat.hourLabel(datetime, isFirst: index == 0),
-                    temperature: temp,
-                    skycon: sky,
-                    precipitation: precip
-                )
-            )
+            return last
         }
-        return result
+    }
+
+    private var chartLabels: [ChartLabel] {
+        guard !points.isEmpty else { return [] }
+        return stride(from: 0, to: points.count, by: 6).map { index in
+            ChartLabel(index: index, text: index == 0 ? "现在" : points[index].shortHour)
+        }
     }
 
     var body: some View {
-        if !items.isEmpty {
+        if !points.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
-                SectionTitle(title: "逐小时预报", systemImage: "clock")
+                HStack {
+                    SectionTitle(title: "逐小时预报", systemImage: "clock")
+                    Spacer()
+                    Button {
+                        showDetail = true
+                    } label: {
+                        HStack(spacing: 3) {
+                            Text("趋势与详情")
+                            Image(systemName: "chevron.right")
+                                .font(.caption2.weight(.semibold))
+                        }
+                        .font(.caption.weight(.semibold))
+                        .padding(.vertical, 4)
+                        .padding(.leading, 6)
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("查看逐小时趋势与详情")
+                }
+
+                if points.count > 1 {
+                    MiniCurveChart(
+                        values: chartValues,
+                        labels: chartLabels,
+                        tint: Color(red: 0.99, green: 0.58, blue: 0.18),
+                        valueFormatter: { "\(Int($0.rounded()))°" },
+                        chartHeight: 82
+                    )
+                }
+
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 18) {
-                        ForEach(items) { item in
+                        ForEach(points) { point in
                             VStack(spacing: 8) {
-                                Text(item.time)
+                                Text(point.timeLabel)
                                     .font(.caption.weight(.medium))
                                     .foregroundStyle(CYTheme.secondaryText)
                                     .lineLimit(1)
-                                Image(systemName: SkyconStyle.symbol(item.skycon))
+                                Image(systemName: SkyconStyle.symbol(point.skycon))
                                     .symbolRenderingMode(.hierarchical)
                                     .font(.title3)
-                                    .foregroundStyle(SkyconStyle.tint(item.skycon))
+                                    .foregroundStyle(SkyconStyle.tint(point.skycon))
                                     .frame(height: 26)
-                                Text(CYFormat.temp(item.temperature))
+                                Text(settings.temperature(point.temperature))
                                     .font(.body.weight(.semibold))
                                     .monospacedDigit()
                                 Group {
-                                    if let precipitation = item.precipitation, precipitation > 0.01 {
+                                    if let precipitation = point.precipitation, precipitation > 0.01 {
                                         Text(String(format: "%.1f", precipitation))
                                             .foregroundStyle(.blue)
                                     } else {
@@ -79,13 +90,17 @@ struct HourlyCard: View {
                             }
                             .frame(width: 44)
                             .accessibilityElement(children: .combine)
-                            .accessibilityLabel("\(item.time) \(SkyconStyle.name(item.skycon)) \(CYFormat.temp(item.temperature))")
+                            .accessibilityLabel("\(point.detailTime) \(SkyconStyle.name(point.skycon)) \(settings.temperature(point.temperature))")
                         }
                     }
                     .padding(.horizontal, 2)
                 }
             }
             .cyCard()
+            .sheet(isPresented: $showDetail) {
+                HourlyDetailView(cityName: cityName, hourly: hourly)
+                    .environmentObject(settings)
+            }
         }
     }
 }

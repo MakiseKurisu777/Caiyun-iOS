@@ -2,6 +2,7 @@ import SwiftUI
 
 struct AirQualityCard: View {
     let air: CYAirQuality?
+    var hourlyAQI: [CYHourlyAQI]? = nil
 
     private var aqi: Double? {
         air?.aqi?.chn
@@ -42,6 +43,8 @@ struct AirQualityCard: View {
 
                 AQIScaleBar(value: aqi)
 
+                hourlyTrend
+
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), spacing: 8)], spacing: 8) {
                     pollutantCard("PM2.5", air.pm25, unit: "μg/m³")
                     pollutantCard("PM10", air.pm10, unit: "μg/m³")
@@ -57,6 +60,41 @@ struct AirQualityCard: View {
             }
             .cyCard()
         }
+    }
+
+    private var hourlyTrend: some View {
+        let items = Array((hourlyAQI ?? []).prefix(24))
+        guard items.count > 1 else { return AnyView(EmptyView()) }
+        var values: [Double] = []
+        var last: Double = 0
+        for item in items {
+            if let chn = item.value.chn { last = chn }
+            values.append(last)
+        }
+        let labels = stride(from: 0, to: items.count, by: 6).map { index in
+            ChartLabel(index: index, text: index == 0 ? "现在" : CYFormat.hourShort(items[index].datetime))
+        }
+        return AnyView(
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("24 小时 AQI 趋势")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(CYTheme.secondaryText)
+                    Spacer()
+                    Text("拖动查看")
+                        .font(.caption2)
+                        .foregroundStyle(CYTheme.tertiaryText)
+                }
+                MiniCurveChart(
+                    values: values,
+                    labels: labels,
+                    tint: levelColor,
+                    valueFormatter: { "\(Int($0.rounded()))" },
+                    chartHeight: 74
+                )
+            }
+            .padding(.top, 4)
+        )
     }
 
     private func pollutantCard(_ title: String, _ value: Double?, unit: String) -> some View {

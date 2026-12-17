@@ -3,30 +3,13 @@ import SwiftUI
 struct HeaderBlock: View {
     let city: SavedCity?
     let result: CYResult
+    @EnvironmentObject private var settings: AppSettings
 
     private var realtime: CYRealtime? { result.realtime }
     private var today: CYDailyTemperature? { result.daily?.temperature?.first }
 
-    private var windSpeedText: String {
-        guard let speed = realtime?.wind?.speed else { return "--" }
-        return "\(Int(speed.rounded())) km/h"
-    }
-
     private var windDirText: String {
         CYFormat.windDirection(realtime?.wind?.direction)
-    }
-
-    private var pressureText: String {
-        guard let pressure = realtime?.pressure else { return "--" }
-        return String(format: "%.0f hPa", pressure / 100.0)
-    }
-
-    private var visibilityText: String {
-        guard let visibility = realtime?.visibility else { return "--" }
-        if visibility >= 10 {
-            return String(format: "%.0f km", visibility)
-        }
-        return String(format: "%.1f km", visibility)
     }
 
     private var uvText: String {
@@ -46,7 +29,7 @@ struct HeaderBlock: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 4)
                 if let today {
-                    Text("最高 \(CYFormat.temp(today.max))  最低 \(CYFormat.temp(today.min))")
+                    Text("最高 \(settings.temperature(today.max))  最低 \(settings.temperature(today.min))")
                         .font(.footnote)
                         .monospacedDigit()
                 }
@@ -55,17 +38,17 @@ struct HeaderBlock: View {
 
             HStack(alignment: .center, spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(CYFormat.temp(realtime?.temperature))
+                    Text(settings.temperature(realtime?.temperature))
                         .font(.system(size: 86, weight: .thin, design: .rounded))
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.5)
                         .contentTransition(.numericText())
-                        .accessibilityLabel("当前温度 \(CYFormat.temp(realtime?.temperature))")
+                        .accessibilityLabel("当前温度 \(settings.temperature(realtime?.temperature)) \(settings.temperatureUnit.shortTitle)")
                     Text(SkyconStyle.name(realtime?.skycon))
                         .font(.title3.weight(.medium))
                     if let apparent = realtime?.apparentTemperature {
-                        Text("体感 \(CYFormat.temp(apparent))")
+                        Text("体感 \(settings.temperature(apparent))")
                             .font(.subheadline)
                             .foregroundStyle(CYTheme.secondaryText)
                             .monospacedDigit()
@@ -89,11 +72,11 @@ struct HeaderBlock: View {
             }
 
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 10)], spacing: 10) {
-                MetricTile(systemImage: "thermometer.medium", title: "体感", value: CYFormat.temp(realtime?.apparentTemperature))
+                MetricTile(systemImage: "thermometer.medium", title: "体感", value: settings.temperature(realtime?.apparentTemperature))
                 MetricTile(systemImage: "humidity.fill", title: "湿度", value: CYFormat.percent(realtime?.humidity))
-                MetricTile(systemImage: "wind", title: "风速", value: windSpeedText, detail: windDirText)
-                MetricTile(systemImage: "gauge.with.dots.needle.33percent", title: "气压", value: pressureText)
-                MetricTile(systemImage: "eye.fill", title: "能见度", value: visibilityText)
+                MetricTile(systemImage: "wind", title: "风速", value: settings.windSpeed(realtime?.wind?.speed), detail: windDirText)
+                MetricTile(systemImage: "gauge.with.dots.needle.33percent", title: "气压", value: settings.pressure(realtime?.pressure))
+                MetricTile(systemImage: "eye.fill", title: "能见度", value: settings.visibility(realtime?.visibility))
                 MetricTile(systemImage: "sun.max.fill", title: "紫外线", value: uvText)
             }
         }

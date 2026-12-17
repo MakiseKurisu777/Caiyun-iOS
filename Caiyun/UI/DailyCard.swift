@@ -2,56 +2,11 @@ import SwiftUI
 
 struct DailyCard: View {
     let daily: CYDaily?
+    @EnvironmentObject private var settings: AppSettings
     @State private var expandedID: String?
 
-    private struct DayRow: Identifiable {
-        let id: String
-        let date: String
-        let label: String
-        let shortDate: String
-        let skycon: String?
-        let min: Double
-        let max: Double
-        let precipitation: Double?
-        let humidity: Double?
-        let windSpeed: Double?
-        let windDirection: Double?
-        let aqi: Double?
-        let sunrise: String?
-        let sunset: String?
-    }
-
-    private var rows: [DayRow] {
-        guard let daily, let temperatures = daily.temperature, !temperatures.isEmpty else { return [] }
-        return temperatures.prefix(15).compactMap { item -> DayRow? in
-            let date = item.date
-            let dayKey = String(date.prefix(10))
-            let low = item.min ?? item.avg
-            let high = item.max ?? item.avg
-            guard let low, let high else { return nil }
-            let skycon = daily.skycon?.first(where: { String($0.date.prefix(10)) == dayKey })?.value
-            let precipitation = daily.precipitation?.first(where: { String($0.date.prefix(10)) == dayKey })?.avg
-            let humidity = daily.humidity?.first(where: { String($0.date.prefix(10)) == dayKey })?.avg
-            let wind = daily.wind?.first(where: { String($0.date.prefix(10)) == dayKey })?.avg
-            let aqi = daily.airQuality?.aqi?.first(where: { String($0.date.prefix(10)) == dayKey })?.avg?.chn
-            let astro = daily.astro?.first(where: { String($0.date.prefix(10)) == dayKey })
-            return DayRow(
-                id: dayKey,
-                date: date,
-                label: CYFormat.dayLabel(date),
-                shortDate: CYFormat.shortDate(date),
-                skycon: skycon,
-                min: low,
-                max: high,
-                precipitation: precipitation,
-                humidity: humidity,
-                windSpeed: wind?.speed,
-                windDirection: wind?.direction,
-                aqi: aqi,
-                sunrise: astro?.sunrise?.time,
-                sunset: astro?.sunset?.time
-            )
-        }
+    private var rows: [DailyPoint] {
+        daily?.dailyPoints(limit: 15) ?? []
     }
 
     private var globalMin: Double {
@@ -65,8 +20,14 @@ struct DailyCard: View {
     var body: some View {
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                SectionTitle(title: "15 天预报", systemImage: "calendar")
-                    .padding(.bottom, 4)
+                HStack {
+                    SectionTitle(title: "15 天预报", systemImage: "calendar")
+                    Spacer()
+                    Text("轻点日期展开详情")
+                        .font(.caption2)
+                        .foregroundStyle(CYTheme.tertiaryText)
+                }
+                .padding(.bottom, 4)
 
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                     if index > 0 {
@@ -81,7 +42,7 @@ struct DailyCard: View {
     }
 
     @ViewBuilder
-    private func daySection(_ row: DayRow) -> some View {
+    private func daySection(_ row: DailyPoint) -> some View {
         Button {
             withAnimation(.easeInOut(duration: 0.2)) {
                 expandedID = (expandedID == row.id) ? nil : row.id
@@ -105,7 +66,7 @@ struct DailyCard: View {
                         .foregroundStyle(SkyconStyle.tint(row.skycon))
                         .frame(width: 26)
 
-                    Text(CYFormat.temp(row.min))
+                    Text(settings.temperature(row.min))
                         .font(.subheadline)
                         .foregroundStyle(CYTheme.secondaryText)
                         .monospacedDigit()
@@ -114,7 +75,7 @@ struct DailyCard: View {
                     TempRangeBar(low: row.min, high: row.max, globalLow: globalMin, globalHigh: globalMax)
                         .frame(height: 6)
 
-                    Text(CYFormat.temp(row.max))
+                    Text(settings.temperature(row.max))
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.primary)
                         .monospacedDigit()
@@ -131,12 +92,12 @@ struct DailyCard: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(row.label) \(SkyconStyle.name(row.skycon)) 最低 \(CYFormat.temp(row.min)) 最高 \(CYFormat.temp(row.max))")
+        .accessibilityLabel("\(row.label) \(SkyconStyle.name(row.skycon)) 最低 \(settings.temperature(row.min)) 最高 \(settings.temperature(row.max))")
         .accessibilityHint("轻点展开或收起当日详情")
         .accessibilityValue(expandedID == row.id ? "已展开" : "已收起")
     }
 
-    private func detailGrid(_ row: DayRow) -> some View {
+    private func detailGrid(_ row: DailyPoint) -> some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
             SmallInfoCell(title: "降水量", value: precipitationText(row))
             SmallInfoCell(title: "湿度", value: CYFormat.percent(row.humidity))
@@ -147,21 +108,22 @@ struct DailyCard: View {
         }
     }
 
-    private func precipitationText(_ row: DayRow) -> String {
+    private func precipitationText(_ row: DailyPoint) -> String {
         guard let value = row.precipitation else { return "--" }
         return String(format: "%.1f mm", value)
     }
 
-    private func windText(_ row: DayRow) -> String {
+    private func windText(_ row: DailyPoint) -> String {
         guard let speed = row.windSpeed else { return "--" }
         let direction = CYFormat.windDirection(row.windDirection)
+        let speedText = settings.windSpeed(speed)
         if direction.isEmpty {
-            return "\(Int(speed.rounded())) km/h"
+            return speedText
         }
-        return "\(direction) \(Int(speed.rounded())) km/h"
+        return "\(direction) \(speedText)"
     }
 
-    private func aqiText(_ row: DayRow) -> String {
+    private func aqiText(_ row: DailyPoint) -> String {
         guard let aqi = row.aqi else { return "--" }
         return "\(Int(aqi.rounded())) \(CYFormat.aqiLevel(aqi))"
     }
