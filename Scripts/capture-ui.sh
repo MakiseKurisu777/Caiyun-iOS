@@ -24,11 +24,12 @@ run_limited() {
       sleep 2
       kill -KILL "$pid" 2>/dev/null || true
     fi
-  ) &
+  ) >/dev/null 2>&1 &
   local watch=$!
   local rc=0
   wait "$pid" || rc=$?
   kill "$watch" 2>/dev/null || true
+  wait "$watch" 2>/dev/null || true
   return $rc
 }
 
@@ -100,7 +101,7 @@ boot_device() {
   run_limited 90 xcrun simctl boot "$udid" >/dev/null 2>&1 || true
   local state="" i=0
   for i in $(seq 1 45); do
-    state="$(xcrun simctl list devices -j | python3 -c 'import json,sys; udid=sys.argv[1]; d=json.load(sys.stdin); print(next((x.get("state","") for rt in d.get("devices",{}).values() for x in rt if x.get("udid")==udid), ""))' "$udid")"
+    state="$(run_limited 30 xcrun simctl list devices -j | python3 -c 'import json,sys; udid=sys.argv[1]; d=json.load(sys.stdin); print(next((x.get("state","") for rt in d.get("devices",{}).values() for x in rt if x.get("udid")==udid), ""))' "$udid" 2>/dev/null || true)"
     if [ "$state" = "Booted" ]; then break; fi
     sleep 2
   done
