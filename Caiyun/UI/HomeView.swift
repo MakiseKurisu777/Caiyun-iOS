@@ -60,26 +60,12 @@ struct HomeView: View {
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         // 轻点进入城市管理；长按弹出已保存城市，快速切换。
-                        Menu {
-                            Section("快速切换城市") {
-                                ForEach(store.cities) { city in
-                                    Button {
-                                        store.select(city)
-                                    } label: {
-                                        Label(city.name, systemImage: city.id == store.selectedCityID ? "checkmark" : "")
-                                    }
-                                }
-                            }
-                            Button {
-                                showCities = true
-                            } label: {
-                                Label("管理城市…", systemImage: "slider.horizontal.3")
-                            }
-                        } primaryAction: {
-                            showCities = true
-                        } label: {
-                            Image(systemName: "list.bullet")
-                        }
+                        QuickCityMenu(
+                            cities: store.cities,
+                            selectedID: store.selectedCityID,
+                            onSelect: { store.select($0) },
+                            onManage: { showCities = true }
+                        )
                         .accessibilityLabel("城市管理")
                         .accessibilityHint("轻点打开城市管理，长按快速切换已保存的城市")
                     }
@@ -208,5 +194,39 @@ struct HomeView: View {
     private func refreshWithHaptic() {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         Task { await store.refresh() }
+    }
+}
+
+/// 左上角城市入口：轻点打开城市管理，长按弹出已保存城市快速切换。
+private struct QuickCityMenu: View {
+    let cities: [SavedCity]
+    let selectedID: UUID?
+    let onSelect: (SavedCity) -> Void
+    let onManage: () -> Void
+
+    var body: some View {
+        Menu {
+            Section("快速切换城市") {
+                ForEach(cities) { city in
+                    Button {
+                        onSelect(city)
+                    } label: {
+                        cityLabel(city)
+                    }
+                }
+            }
+            Button(action: onManage) {
+                Label("管理城市…", systemImage: "slider.horizontal.3")
+            }
+        } primaryAction: {
+            onManage()
+        } label: {
+            Image(systemName: "list.bullet")
+        }
+    }
+
+    private func cityLabel(_ city: SavedCity) -> some View {
+        let isSelected = city.id == selectedID
+        return Label(city.name, systemImage: isSelected ? "checkmark" : "")
     }
 }
