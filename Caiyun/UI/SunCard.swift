@@ -288,43 +288,74 @@ struct SunDetailView: View {
                     Divider()
                         .opacity(0.5)
                 }
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(day.label)
-                            .font(.subheadline.weight(.medium))
-                        Text(day.shortDate)
-                            .font(.caption2)
-                            .foregroundStyle(CYTheme.tertiaryText)
-                    }
-                    .frame(width: 52, alignment: .leading)
-                    HStack(spacing: 4) {
-                        Image(systemName: "sunrise.fill")
-                            .font(.caption2)
-                            .foregroundStyle(.orange)
-                        Text(day.sunrise ?? "--")
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(day.label)
+                                .font(.subheadline.weight(.medium))
+                            Text(day.shortDate)
+                                .font(.caption2)
+                                .foregroundStyle(CYTheme.tertiaryText)
+                        }
+                        .frame(width: 52, alignment: .leading)
+                        HStack(spacing: 4) {
+                            Image(systemName: "sunrise.fill")
+                                .font(.caption2)
+                                .foregroundStyle(.orange)
+                            Text(day.sunrise ?? "--")
+                                .monospacedDigit()
+                        }
+                        .font(.subheadline)
+                        .frame(width: 64, alignment: .leading)
+                        Spacer(minLength: 4)
+                        Text(SunMath.durationText(day.dayLengthMinutes))
+                            .font(.caption)
+                            .foregroundStyle(CYTheme.secondaryText)
                             .monospacedDigit()
+                        Spacer(minLength: 4)
+                        HStack(spacing: 4) {
+                            Image(systemName: "sunset.fill")
+                                .font(.caption2)
+                                .foregroundStyle(.indigo)
+                            Text(day.sunset ?? "--")
+                                .monospacedDigit()
+                        }
+                        .font(.subheadline)
+                        .frame(width: 64, alignment: .trailing)
                     }
-                    .font(.subheadline)
-                    .frame(width: 64, alignment: .leading)
-                    Spacer(minLength: 4)
-                    Text(SunMath.durationText(day.dayLengthMinutes))
-                        .font(.caption)
-                        .foregroundStyle(CYTheme.secondaryText)
-                        .monospacedDigit()
-                    Spacer(minLength: 4)
-                    HStack(spacing: 4) {
-                        Image(systemName: "sunset.fill")
-                            .font(.caption2)
-                            .foregroundStyle(.indigo)
-                        Text(day.sunset ?? "--")
-                            .monospacedDigit()
+                    .frame(minHeight: 36)
+
+                    if let length = day.dayLengthMinutes {
+                        dayLengthBar(length)
                     }
-                    .font(.subheadline)
-                    .frame(width: 64, alignment: .trailing)
                 }
-                .frame(minHeight: 36)
             }
         }
         .cyCard()
+    }
+
+    private var maxDayLengthMinutes: Int {
+        days.compactMap { $0.dayLengthMinutes }.max() ?? 1
+    }
+
+    private func dayLengthBar(_ minutes: Int) -> some View {
+        let ratio = min(max(Double(minutes) / Double(max(maxDayLengthMinutes, 1)), 0), 1)
+        return GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.primary.opacity(0.06))
+                Capsule()
+                    .fill(
+                        LinearGradient(
+                            colors: [Color.orange.opacity(0.85), Color.indigo.opacity(0.7)],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
+                    .frame(width: max(geo.size.width * CGFloat(ratio), 6))
+            }
+        }
+        .frame(height: 4)
+        .accessibilityHidden(true)
     }
 }

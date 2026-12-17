@@ -113,7 +113,7 @@ struct WeatherCardCustomizeView: View {
 
     private var isDefault: Bool {
         settings.hourlyFields == [.precipitationProbability]
-            && settings.dailyFields == [.humidity, .wind]
+            && settings.dailyFields == AppSettings.defaultDailyFields
             && settings.visibleRealtimeMetrics == AppSettings.defaultRealtimeMetrics
             && settings.defaultHourlyMetric == .temperature
             && settings.hourlyChartEnabled
@@ -271,7 +271,7 @@ struct DailyCardSettingsView: View {
                     Toggle(field.title, isOn: binding(field))
                 }
             } footer: {
-                Text("控制在 7/15 天逐日预报每行下方摘要里显示的指标；点开每日详情始终显示完整数据。")
+                Text("默认不显示附加摘要，保持逐日行紧凑；开启后会在对应日期下方追加湿度、风、空气质量或日出日落信息。")
             }
         }
         .navigationTitle("逐日预报卡片")

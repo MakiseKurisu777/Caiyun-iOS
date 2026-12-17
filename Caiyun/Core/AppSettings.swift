@@ -249,6 +249,9 @@ final class AppSettings: ObservableObject {
     /// 默认实况指标：体感温度已在顶部主信息中展示，这里不再重复；降水强度替代为默认项。
     static let defaultRealtimeMetrics: Set<RealtimeMetric> = [.humidity, .wind, .pressure, .visibility, .uv, .precipitation]
     private static let legacyRealtimeMetrics: Set<RealtimeMetric> = [.feelsLike, .humidity, .wind, .pressure, .visibility, .uv]
+    /// 默认不给逐日行加湿度/风等附加摘要，保持与系统天气一致的紧凑行高；需要时可在卡片菜单或设置里开启。
+    static let defaultDailyFields: Set<DailyRowField> = []
+    private static let legacyDailyFields: Set<DailyRowField> = [.humidity, .wind]
 
     private let defaults = UserDefaults.standard
     private enum Key {
@@ -262,6 +265,7 @@ final class AppSettings: ObservableObject {
         static let precipitation = "caiyun.settings.precipitation.v1"
         static let hourlyFields = "caiyun.settings.hourlyFields.v1"
         static let dailyFields = "caiyun.settings.dailyFields.v1"
+        static let dailyFieldsVersion = "caiyun.settings.dailyFieldsVersion.v1"
         static let defaultHourlyMetric = "caiyun.settings.defaultHourlyMetric.v1"
         static let realtimeMetrics = "caiyun.settings.realtimeMetrics.v1"
         static let realtimeMetricsVersion = "caiyun.settings.realtimeMetricsVersion.v1"
@@ -330,9 +334,16 @@ final class AppSettings: ObservableObject {
             hourlyFields = [.precipitationProbability]
         }
         if let raw = d.stringArray(forKey: Key.dailyFields) {
-            dailyFields = Set(raw.compactMap(DailyRowField.init(rawValue:)))
+            var decoded = Set(raw.compactMap(DailyRowField.init(rawValue:)))
+            // 旧版默认在每个逐日行下方重复显示湿度与风，升级时仅对仍在使用旧默认值的用户做一次平滑迁移。
+            if d.integer(forKey: Key.dailyFieldsVersion) < 1, decoded == Self.legacyDailyFields {
+                decoded = Self.defaultDailyFields
+                d.set(1, forKey: Key.dailyFieldsVersion)
+            }
+            dailyFields = decoded
         } else {
-            dailyFields = [.humidity, .wind]
+            dailyFields = Self.defaultDailyFields
+            d.set(1, forKey: Key.dailyFieldsVersion)
         }
         defaultHourlyMetric = HourlyMetric(rawValue: d.string(forKey: Key.defaultHourlyMetric) ?? "") ?? .temperature
         if let raw = d.stringArray(forKey: Key.realtimeMetrics) {
@@ -413,7 +424,7 @@ final class AppSettings: ObservableObject {
 
     func resetWeatherCardPreferences() {
         hourlyFields = [.precipitationProbability]
-        dailyFields = [.humidity, .wind]
+        dailyFields = Self.defaultDailyFields
         visibleRealtimeMetrics = Self.defaultRealtimeMetrics
         defaultHourlyMetric = .temperature
         hourlyChartEnabled = true

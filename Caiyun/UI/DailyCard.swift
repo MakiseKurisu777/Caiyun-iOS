@@ -37,7 +37,7 @@ struct DailyCard: View {
                                 Button {
                                     settings.setDailyField(field, enabled: !settings.dailyFields.contains(field))
                                 } label: {
-                                    Label(field.title, systemImage: settings.dailyFields.contains(field) ? "checkmark" : "")
+                                    Label(field.title, systemImage: settings.dailyFields.contains(field) ? "checkmark.circle.fill" : "circle")
                                 }
                             }
                         }

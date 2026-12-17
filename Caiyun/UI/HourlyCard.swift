@@ -46,6 +46,18 @@ struct HourlyCard: View {
                 )
                 .environmentObject(settings)
             }
+            .onChange(of: points.count) { _, count in
+                guard count > 0 else {
+                    selectedIndex = nil
+                    return
+                }
+                if let index = selectedIndex, index >= count {
+                    selectedIndex = count - 1
+                }
+            }
+            .onChange(of: cityName) { _, _ in
+                selectedIndex = 0
+            }
         }
     }
 
