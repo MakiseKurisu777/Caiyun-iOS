@@ -12,10 +12,15 @@ struct MinutelyCard: View {
         series.contains { $0 > 0.001 }
     }
 
-    private var summaryText: String {
-        if let desc = minutely?.description, !desc.isEmpty { return desc }
-        if let keypoint, !keypoint.isEmpty { return keypoint }
-        return hasRain ? "未来 2 小时有降水" : "未来两小时无降水"
+    /// 接口在无降水时可能把 AQI 建议同时填进 forecast_keypoint 与 minutely.description，
+    /// 这里剔除与顶部关键句重复的内容，避免同一句话在首屏出现两次。
+    private var summaryText: String? {
+        let keypoint = keypoint?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let desc = minutely?.description?.trimmingCharacters(in: .whitespacesAndNewlines), !desc.isEmpty else {
+            return nil
+        }
+        if desc == keypoint { return nil }
+        return desc
     }
 
     private func probabilityLabel(_ index: Int) -> String {
@@ -31,9 +36,11 @@ struct MinutelyCard: View {
         VStack(alignment: .leading, spacing: 12) {
             SectionTitle(title: "未来 2 小时降水", systemImage: "cloud.rain")
 
-            Text(summaryText)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.primary)
+            if let summaryText {
+                Text(summaryText)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.primary)
+            }
 
             if hasRain {
                 MinutelyChart(values: series, tint: CYTheme.accent)

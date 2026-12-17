@@ -41,6 +41,7 @@ struct CityListView: View {
                             }
                         }
                     }
+                    .buttonStyle(.plain)
                     .disabled(locating)
                 }
 
@@ -59,7 +60,10 @@ struct CityListView: View {
                                         .foregroundStyle(CYTheme.accent)
                                 }
                             }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
                     }
                     .onDelete { offsets in
                         for index in offsets where index < manualCities.count {
