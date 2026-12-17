@@ -99,7 +99,7 @@ struct HomeCustomizeView: View {
                     }
                 }
                 .onMove { offsets, destination in
-                    settings.moveSections(fromOffsets: offsets, toOffset: destination)
+                    settings.moveSections(from: offsets, to: destination)
                 }
             } header: {
                 Text("首页卡片")
