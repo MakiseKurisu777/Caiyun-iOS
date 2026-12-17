@@ -336,8 +336,11 @@ final class AppSettings: ObservableObject {
         if let raw = d.stringArray(forKey: Key.dailyFields) {
             var decoded = Set(raw.compactMap(DailyRowField.init(rawValue:)))
             // 旧版默认在每个逐日行下方重复显示湿度与风，升级时仅对仍在使用旧默认值的用户做一次平滑迁移。
-            if d.integer(forKey: Key.dailyFieldsVersion) < 1, decoded == Self.legacyDailyFields {
-                decoded = Self.defaultDailyFields
+            if d.integer(forKey: Key.dailyFieldsVersion) < 1 {
+                if decoded == Self.legacyDailyFields {
+                    decoded = Self.defaultDailyFields
+                    d.set(decoded.map(\.rawValue), forKey: Key.dailyFields)
+                }
                 d.set(1, forKey: Key.dailyFieldsVersion)
             }
             dailyFields = decoded
@@ -349,8 +352,11 @@ final class AppSettings: ObservableObject {
         if let raw = d.stringArray(forKey: Key.realtimeMetrics) {
             var decoded = Set(raw.compactMap(RealtimeMetric.init(rawValue:)))
             // 旧版默认值把“体感”在顶部主信息和指标格里重复展示，升级时仅对仍在使用旧默认值的用户做一次平滑迁移。
-            if d.integer(forKey: Key.realtimeMetricsVersion) < 1, decoded == Self.legacyRealtimeMetrics {
-                decoded = Self.defaultRealtimeMetrics
+            if d.integer(forKey: Key.realtimeMetricsVersion) < 1 {
+                if decoded == Self.legacyRealtimeMetrics {
+                    decoded = Self.defaultRealtimeMetrics
+                    d.set(decoded.map(\.rawValue), forKey: Key.realtimeMetrics)
+                }
                 d.set(1, forKey: Key.realtimeMetricsVersion)
             }
             visibleRealtimeMetrics = decoded

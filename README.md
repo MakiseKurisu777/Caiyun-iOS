@@ -41,7 +41,7 @@ bash Scripts/build-ipa.sh
 
 ## 版本号
 
-- 当前：`1.7.0`（build `11`），见 `BuildSettings.xcconfig`。
+- 当前：`1.7.0`（build `12`），见 `BuildSettings.xcconfig`。
 - 规则：修复 +1 第三位，新功能 +1 第二位，build 号每次 +1。
 
 ## 许可
